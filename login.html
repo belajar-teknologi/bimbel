@@ -5507,7 +5507,7 @@ async function deleteAllNotifications() {
 setInterval(() => { if (currentUser) loadNotifications(); }, 60000);
 
 // ============================================================
-// MODUL RAPOR DIGITAL
+// MODUL RAPOR DIGITAL (SESUAI SKEMA DATABASE)
 // ============================================================
 const RAPOR_CACHE = { periods: [], adminRapor: [], guruRapor: [], siswaRapor: [] };
 
@@ -5523,45 +5523,47 @@ async function loadAdminRaporPeriods() {
   if (!tbody) return;
   tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Memuat...</td></tr>';
   try {
-    const { data, error } = await supabaseClient.from('report_periods').select('*').order('start_date', { ascending: false });
+    const { data, error } = await supabaseClient
+      .from('report_periods')
+      .select('*')
+      .order('start_date', { ascending: false });
     if (error) throw error;
     RAPOR_CACHE.periods = data || [];
-    fillSelect('raporPeriodFilter', data || [], 'Pilih periode...', 'id', p => p.name);
-    fillSelect('guruRaporPeriodFilter', data || [], 'Pilih periode...', 'id', p => p.name);
-    const published = (data || []).filter(p => p.is_published);
-    fillSelect('siswaRaporPeriodFilter', published, 'Pilih periode...', 'id', p => p.name);
+    fillSelect('raporPeriodFilter', data || [], 'Pilih periode...', 'id', p => p.period_name);
     if (!data || !data.length) {
       tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Belum ada periode rapor.</td></tr>';
       return;
     }
     tbody.innerHTML = data.map(p => `
       <tr>
-        <td><strong>${escapeHtml(p.name || '-')}</strong></td>
+        <td><strong>${escapeHtml(p.period_name || '-')}</strong></td>
         <td><span class="lms-status info">${escapeHtml(p.period_type || '-')}</span></td>
         <td>${formatDate(p.start_date)}</td>
         <td>${formatDate(p.end_date)}</td>
         <td>${p.is_published ? '<span class="lms-status">Publish</span>' : '<span class="lms-status warn">Draft</span>'}</td>
         <td>
-          <button class="lms-action sm" onclick="adminTogglePeriod(${p.id}, ${!p.is_published})" title="${p.is_published ? 'Jadikan Draft' : 'Publish'}">
+          <button class="lms-action sm" onclick="adminTogglePeriod('${p.id}', ${!p.is_published})" title="${p.is_published ? 'Jadikan Draft' : 'Publish'}">
             <i class="fas fa-toggle-${p.is_published ? 'on' : 'off'}"></i> ${p.is_published ? 'Unpublish' : 'Publish'}
           </button>
-          <button class="lms-action sm danger" onclick="adminDeletePeriod(${p.id})"><i class="fas fa-trash"></i> Hapus</button>
+          <button class="lms-action sm danger" onclick="adminDeletePeriod('${p.id}')"><i class="fas fa-trash"></i> Hapus</button>
         </td>
       </tr>
     `).join('');
-  } catch (e) { tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger)">Error: ${escapeHtml(e.message)}</td></tr>`; }
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger)">Error: ${escapeHtml(e.message)}</td></tr>`;
+  }
 }
 
 async function adminCreateRaporPeriod(e) {
   e.preventDefault();
   try {
-    const name = document.getElementById('rpName').value.trim();
+    const period_name = document.getElementById('rpName').value.trim();
     const start = document.getElementById('rpStart').value;
     const end = document.getElementById('rpEnd').value;
-    if (!name || !start || !end) { showToast('⚠️ Lengkapi nama, tanggal mulai, dan tanggal selesai.'); return; }
+    if (!period_name || !start || !end) { showToast('⚠️ Lengkapi nama, tanggal mulai, dan tanggal selesai.'); return; }
     if (new Date(start) > new Date(end)) { showToast('⚠️ Tanggal mulai tidak boleh setelah tanggal selesai.'); return; }
     const { error } = await supabaseClient.from('report_periods').insert({
-      name,
+      period_name,
       period_type: document.getElementById('rpType').value,
       start_date: start,
       end_date: end,
@@ -5577,7 +5579,10 @@ async function adminCreateRaporPeriod(e) {
 
 async function adminTogglePeriod(id, publish) {
   try {
-    const { error } = await supabaseClient.from('report_periods').update({ is_published: publish, updated_at: new Date().toISOString() }).eq('id', id);
+    const { error } = await supabaseClient
+      .from('report_periods')
+      .update({ is_published: publish })
+      .eq('id', id);
     if (error) throw error;
     showToast(publish ? '✅ Periode di-publish.' : '✅ Periode dijadikan draft.');
     await loadAdminRaporPeriods();
@@ -5585,8 +5590,9 @@ async function adminTogglePeriod(id, publish) {
 }
 
 async function adminDeletePeriod(id) {
-  if (!confirm('Hapus periode ini? Semua rapor terkait periode ini mungkin ikut terhapus.')) return;
+  if (!confirm('Hapus periode ini? Semua rapor terkait periode ini akan ikut terhapus.')) return;
   try {
+    await supabaseClient.from('student_reports').delete().eq('period_id', id);
     const { error } = await supabaseClient.from('report_periods').delete().eq('id', id);
     if (error) throw error;
     showToast('✅ Periode dihapus.');
@@ -5602,76 +5608,145 @@ async function adminGenerateRapor() {
   const orig = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generate...'; }
   try {
-    const { data: period, error: pErr } = await supabaseClient.from('report_periods').select('*').eq('id', periodId).single();
+    const { data: period, error: pErr } = await supabaseClient
+      .from('report_periods')
+      .select('*')
+      .eq('id', periodId)
+      .single();
     if (pErr) throw pErr;
+
     const startDate = period.start_date;
     const endDate = period.end_date + 'T23:59:59';
-    const { data: members, error: mErr } = await supabaseClient.from('class_members').select('student_id, profiles:student_id(full_name, email)').eq('class_id', classId);
+
+    const { data: members, error: mErr } = await supabaseClient
+      .from('class_members')
+      .select('student_id')
+      .eq('class_id', Number(classId));
     if (mErr) throw mErr;
     if (!members?.length) { showToast('⚠️ Tidak ada siswa di kelas ini.'); return; }
+
     const { data: subjects, error: sErr } = await supabaseClient.from('subjects').select('*');
     if (sErr) throw sErr;
-    const { data: assignments, error: aErr } = await supabaseClient.from('assignments').select('id, subject_id').eq('class_id', classId).eq('is_published', true);
+
+    const { data: assignments, error: aErr } = await supabaseClient
+      .from('assignments')
+      .select('id, subject_id')
+      .eq('class_id', Number(classId))
+      .eq('is_published', true);
     if (aErr) throw aErr;
+
     const assignmentsBySubject = {};
     (assignments || []).forEach(a => {
       if (!assignmentsBySubject[a.subject_id]) assignmentsBySubject[a.subject_id] = [];
       assignmentsBySubject[a.subject_id].push(a.id);
     });
+
     let processed = 0;
     const totalSiswa = members.length;
     let successCount = 0;
+
     for (const member of members) {
+      // Hitung kehadiran berdasarkan kolom asli 'attendance_date'
+      let attendancePercent = null;
+      try {
+        const { data: att, error: attErr } = await supabaseClient
+          .from('attendance')
+          .select('status')
+          .eq('student_id', member.student_id)
+          .eq('class_id', Number(classId))
+          .gte('attendance_date', startDate)
+          .lte('attendance_date', period.end_date);
+        if (!attErr && att?.length) {
+          const hadir = att.filter(a => String(a.status || '').toLowerCase() === 'hadir').length;
+          attendancePercent = (hadir / att.length) * 100;
+        }
+      } catch (_) {}
+
       for (const subj of (subjects || [])) {
         const asgIds = assignmentsBySubject[subj.id] || [];
-        if (!asgIds.length) continue;
-        const { data: subs, error: subErr } = await supabaseClient.from('assignment_submissions').select('score, status').eq('student_id', member.student_id).in('assignment_id', asgIds).eq('status', 'dinilai').gte('submitted_at', startDate).lte('submitted_at', endDate);
-        if (subErr) throw subErr;
+
+        let subs = [];
+        if (asgIds.length > 0) {
+          const { data: subData, error: subErr } = await supabaseClient
+            .from('assignment_submissions')
+            .select('score, status')
+            .eq('student_id', member.student_id)
+            .in('assignment_id', asgIds)
+            .eq('status', 'dinilai')
+            .gte('submitted_at', startDate)
+            .lte('submitted_at', endDate);
+          if (subErr) throw subErr;
+          subs = subData || [];
+        }
+
         let quizAvg = null;
         try {
-          const { data: quizzes, error: qErr } = await supabaseClient.from('hasil_ujian').select('nilai').eq('siswa_id', member.student_id).gte('created_at', startDate).lte('created_at', endDate);
+          const { data: quizzes, error: qErr } = await supabaseClient
+            .from('hasil_ujian')
+            .select('nilai')
+            .eq('siswa_id', member.student_id)
+            .gte('created_at', startDate)
+            .lte('created_at', endDate);
           if (!qErr && quizzes?.length) {
             const qSum = quizzes.reduce((acc, q) => acc + (Number(q.nilai) || 0), 0);
             quizAvg = qSum / quizzes.length;
           }
-        } catch (_) { }
+        } catch (_) {}
+
         const scores = (subs || []).map(s => Number(s.score)).filter(n => Number.isFinite(n));
         const taskAvg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+
         let avgScore = null;
         if (taskAvg !== null && quizAvg !== null) avgScore = (taskAvg + quizAvg) / 2;
         else if (taskAvg !== null) avgScore = taskAvg;
         else if (quizAvg !== null) avgScore = quizAvg;
-        const assignmentDone = scores.length;
-        const assignmentTotal = asgIds.length;
-        let attendancePercent = null;
-        try {
-          const { data: att, error: attErr } = await supabaseClient.from('attendance').select('status').eq('student_id', member.student_id).gte('date', startDate).lte('date', period.end_date);
-          if (!attErr && att?.length) {
-            const hadir = att.filter(a => String(a.status || '').toLowerCase() === 'hadir').length;
-            attendancePercent = (hadir / att.length) * 100;
-          }
-        } catch (_) { }
+
+        // Cek apakah baris rapor sudah ada agar aman meskipun tanpa unique constraint
+        const { data: existingRow } = await supabaseClient
+          .from('student_reports')
+          .select('id')
+          .eq('student_id', member.student_id)
+          .eq('period_id', periodId)
+          .eq('class_id', Number(classId))
+          .eq('subject_id', subj.id)
+          .maybeSingle();
+
         const payload = {
           student_id: member.student_id,
-          period_id: Number(periodId),
+          class_id: Number(classId),
           subject_id: subj.id,
+          period_id: periodId,
           avg_score: avgScore !== null ? Number(avgScore.toFixed(2)) : null,
-          assignment_done: assignmentDone,
-          assignment_total: assignmentTotal,
+          assignment_done: scores.length,
+          assignment_total: asgIds.length,
           attendance_percent: attendancePercent !== null ? Number(attendancePercent.toFixed(2)) : null,
-          updated_at: new Date().toISOString()
+          published_at: period.is_published ? new Date().toISOString() : null
         };
-        const { error: upErr } = await supabaseClient.from('student_reports').upsert(payload, { onConflict: 'student_id,period_id,subject_id' });
-        if (upErr) console.warn('Upsert rapor gagal untuk', member.student_id, subj.id, upErr.message);
+
+        let saveErr = null;
+        if (existingRow?.id) {
+          const { error } = await supabaseClient.from('student_reports').update(payload).eq('id', existingRow.id);
+          saveErr = error;
+        } else {
+          const { error } = await supabaseClient.from('student_reports').insert(payload);
+          saveErr = error;
+        }
+
+        if (saveErr) console.warn('Simpan rapor gagal:', saveErr.message);
         else successCount++;
       }
+
       processed++;
       if (btn) btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Generate... (${processed}/${totalSiswa})`;
     }
+
     showToast(`✅ Generate selesai. ${successCount} baris rapor tersimpan.`);
     await loadAdminRapor();
-  } catch (e) { showToast('❌ ' + e.message); }
-  finally { if (btn) { btn.disabled = false; btn.innerHTML = orig; } }
+  } catch (e) {
+    showToast('❌ ' + e.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = orig; }
+  }
 }
 
 async function loadAdminRapor() {
@@ -5681,8 +5756,12 @@ async function loadAdminRapor() {
   const classId = document.getElementById('raporClassFilter')?.value;
   tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Memuat...</td></tr>';
   try {
-    let query = supabaseClient.from('student_reports').select('*, profiles:student_id(full_name, email, kelas), subjects:subject_id(subject_name), report_periods:period_id(name, start_date, end_date)');
+    let query = supabaseClient
+      .from('student_reports')
+      .select('*, profiles:student_id(full_name, email, kelas), subjects:subject_id(subject_name), report_periods:period_id(period_name)');
     if (periodId) query = query.eq('period_id', periodId);
+    if (classId) query = query.eq('class_id', Number(classId));
+
     const { data, error } = await query.order('created_at', { ascending: false });
     if (error) throw error;
     RAPOR_CACHE.adminRapor = data || [];
@@ -5692,18 +5771,23 @@ async function loadAdminRapor() {
     }
     tbody.innerHTML = data.map(r => `
       <tr>
-        <td><strong>${escapeHtml(r.profiles?.full_name || r.student_id)}</strong><br><span class="lms-muted" style="font-size:0.75rem">${escapeHtml(r.profiles?.kelas || '')}</span></td>
+        <td>
+          <strong>${escapeHtml(r.profiles?.full_name || r.student_id)}</strong><br>
+          <span class="lms-muted" style="font-size:0.75rem">${escapeHtml(r.report_periods?.period_name || '-')}</span>
+        </td>
         <td>${escapeHtml(r.subjects?.subject_name || '-')}</td>
         <td>${r.avg_score != null ? Number(r.avg_score).toFixed(2) : '-'}</td>
         <td>${r.assignment_done ?? 0}/${r.assignment_total ?? 0}</td>
         <td>${formatPercent(r.attendance_percent)}</td>
         <td><span class="lms-muted">${escapeHtml(r.teacher_note || '-')}</span></td>
         <td>
-          <button class="lms-action sm" onclick="adminEditRaporNote(${r.id})"><i class="fas fa-pen"></i> Catatan</button>
+          <button class="lms-action sm" onclick="adminEditRaporNote('${r.id}')"><i class="fas fa-pen"></i> Catatan</button>
         </td>
       </tr>
     `).join('');
-  } catch (e) { tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger)">Error: ${escapeHtml(e.message)}</td></tr>`; }
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger)">Error: ${escapeHtml(e.message)}</td></tr>`;
+  }
 }
 
 async function adminEditRaporNote(id) {
@@ -5712,7 +5796,10 @@ async function adminEditRaporNote(id) {
   const note = prompt('Catatan guru untuk rapor ini:', r.teacher_note || '');
   if (note === null) return;
   try {
-    const { error } = await supabaseClient.from('student_reports').update({ teacher_note: note.trim() || null, updated_at: new Date().toISOString() }).eq('id', id);
+    const { error } = await supabaseClient
+      .from('student_reports')
+      .update({ teacher_note: note.trim() || null })
+      .eq('id', id);
     if (error) throw error;
     showToast('✅ Catatan tersimpan.');
     await loadAdminRapor();
@@ -5720,21 +5807,55 @@ async function adminEditRaporNote(id) {
 }
 
 async function loadGuruRaporPeriods() {
-  try {
-    const { data, error } = await supabaseClient.from('report_periods').select('*').order('start_date', { ascending: false });
-    if (error) throw error;
-    fillSelect('guruRaporPeriodFilter', data || [], 'Pilih periode...', 'id', p => p.name);
-  } catch (e) { /* silent */ }
+  // Periode rapor mengikuti periode aktif dari Admin
 }
 
 async function loadGuruRapor() {
   const tbody = document.getElementById('guruRaporList');
-  
+  const classId = document.getElementById('guruRaporClassFilter')?.value;
+
   if (tbody) {
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Memuat...</td></tr>';
+    if (!classId) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Pilih kelas terlebih dahulu, lalu klik "Tampilkan Rapor".</td></tr>';
+    } else {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Memuat rapor kelas...</td></tr>';
+      try {
+        const { data: reports, error } = await supabaseClient
+          .from('student_reports')
+          .select('*, profiles:student_id(full_name, kelas), subjects:subject_id(subject_name), report_periods:period_id(period_name)')
+          .eq('class_id', Number(classId))
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+
+        RAPOR_CACHE.guruRapor = reports || [];
+
+        if (!reports || reports.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;">Belum ada rapor yang di-generate Admin untuk kelas ini.</td></tr>';
+        } else {
+          tbody.innerHTML = reports.map(r => `
+            <tr>
+              <td>
+                <strong>${escapeHtml(r.profiles?.full_name || r.student_id)}</strong><br>
+                <span class="lms-muted" style="font-size:0.75rem">${escapeHtml(r.report_periods?.period_name || '-')}</span>
+              </td>
+              <td>${escapeHtml(r.subjects?.subject_name || '-')}</td>
+              <td>${r.avg_score != null ? Number(r.avg_score).toFixed(2) : '-'}</td>
+              <td>${r.assignment_done ?? 0}/${r.assignment_total ?? 0}</td>
+              <td>${formatPercent(r.attendance_percent)}</td>
+              <td><span class="lms-muted">${escapeHtml(r.teacher_note || '-')}</span></td>
+              <td>
+                <button class="lms-action sm" onclick="guruEditRaporNote('${r.id}')"><i class="fas fa-pen"></i> Catatan</button>
+              </td>
+            </tr>
+          `).join('');
+        }
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger)">Error: ${escapeHtml(e.message)}</td></tr>`;
+      }
+    }
   }
 
-  // --- BAGIAN REKAP NILAI PENILAIAN BARU ---
+  // --- BAGIAN REKAP NILAI PENILAIAN GURU ---
   const thead = document.getElementById('guruRekapPenilaianThead');
   const tbodyRekap = document.getElementById('guruRekapPenilaianTbody');
   if (!thead || !tbodyRekap) return;
@@ -5743,7 +5864,6 @@ async function loadGuruRapor() {
   tbodyRekap.innerHTML = '<tr><td colspan="2" style="text-align:center;">Memuat data...</td></tr>';
 
   try {
-    // 1. Ambil daftar penilaian buatan guru
     const { data: penilaians } = await supabaseClient
       .from('penilaian')
       .select('id, nama_penilaian')
@@ -5755,7 +5875,6 @@ async function loadGuruRapor() {
       return;
     }
 
-    // 2. Ambil daftar siswa guru
     const studentIds = await getSemuaSiswaGuru();
     if (studentIds.length === 0) {
       thead.innerHTML = '<tr><th>Nama Siswa</th></tr>';
@@ -5769,7 +5888,6 @@ async function loadGuruRapor() {
       .in('id', studentIds)
       .order('full_name', { ascending: true });
 
-    // 3. Ambil nilai dari semua penilaian
     const penilaianIds = penilaians.map(p => p.id);
     const { data: nilais } = await supabaseClient
       .from('nilai_penilaian')
@@ -5782,15 +5900,11 @@ async function loadGuruRapor() {
       nilaiMap[n.siswa_id][n.penilaian_id] = n.nilai;
     });
 
-    // 4. Render Header (Nama Siswa + Judul Penilaian)
     let htmlHead = '<tr><th>Nama Siswa</th>';
-    penilaians.forEach(p => {
-      htmlHead += `<th>${escapeHtml(p.nama_penilaian)}</th>`;
-    });
+    penilaians.forEach(p => { htmlHead += `<th>${escapeHtml(p.nama_penilaian)}</th>`; });
     htmlHead += '</tr>';
     thead.innerHTML = htmlHead;
 
-    // 5. Render Body (Nama Siswa + Nilai)
     let htmlBody = '';
     (profiles || []).forEach(siswa => {
       htmlBody += `<tr><td><b>${escapeHtml(siswa.full_name)}</b></td>`;
@@ -5801,9 +5915,7 @@ async function loadGuruRapor() {
       htmlBody += '</tr>';
     });
     tbodyRekap.innerHTML = htmlBody;
-
   } catch (err) {
-    console.error(err);
     tbodyRekap.innerHTML = `<tr><td colspan="2" style="color:red;text-align:center;">Error: ${err.message}</td></tr>`;
   }
 }
@@ -5814,32 +5926,31 @@ async function guruEditRaporNote(id) {
   const note = prompt('Catatan guru untuk rapor ini:', r.teacher_note || '');
   if (note === null) return;
   try {
-    const { error } = await supabaseClient.from('student_reports').update({ teacher_note: note.trim() || null, updated_at: new Date().toISOString() }).eq('id', id);
+    const { error } = await supabaseClient
+      .from('student_reports')
+      .update({ teacher_note: note.trim() || null })
+      .eq('id', id);
     if (error) throw error;
     showToast('✅ Catatan tersimpan.');
     await loadGuruRapor();
   } catch (e) { showToast('❌ ' + e.message); }
 }
 
-async function loadSiswaRaporPeriods() {
-  try {
-    const { data, error } = await supabaseClient.from('report_periods').select('*').eq('is_published', true).order('start_date', { ascending: false });
-    if (error) throw error;
-    fillSelect('siswaRaporPeriodFilter', data || [], 'Pilih periode...', 'id', p => p.name);
-  } catch (e) { /* silent */ }
-}
-// Isi dropdown grup siswa (panggil saat siswaNav('rapor'))
 async function populateSiswaRaporGroups() {
   const sel = document.getElementById('siswaRaporGroupFilter');
   if (!sel) return;
+
+  const elNama = document.getElementById('siswaRaporNama');
+  const elKelas = document.getElementById('siswaRaporKelas');
+  if (elNama) elNama.innerText = currentProfile?.full_name || currentProfile?.email || '-';
+  if (elKelas) elKelas.innerText = currentProfile?.kelas || '-';
+
   sel.innerHTML = '<option value="">Memuat...</option>';
   try {
-    // Ambil grup yang diikuti siswa ini
     const { data, error } = await supabaseClient
       .from('class_members')
-      .select('class_id, classes(id, name)')
+      .select('class_id, classes(id, class_name)')
       .eq('student_id', currentUser.id);
-
     if (error) throw error;
 
     if (!data || data.length === 0) {
@@ -5848,14 +5959,13 @@ async function populateSiswaRaporGroups() {
     }
 
     sel.innerHTML = '<option value="">Pilih grup...</option>' +
-      data.map(r => `<option value="${r.classes.id}">${r.classes.name}</option>`).join('');
+      data.map(r => `<option value="${r.classes.id}">${escapeHtml(r.classes.class_name)}</option>`).join('');
   } catch (e) {
     console.error(e);
     sel.innerHTML = '<option value="">Gagal memuat grup</option>';
   }
 }
 
-// Load rapor berdasarkan grup terpilih
 async function loadSiswaRaporByGroup() {
   const classId = document.getElementById('siswaRaporGroupFilter').value;
   const tbody = document.getElementById('siswaRaporTableBody');
@@ -5868,95 +5978,62 @@ async function loadSiswaRaporByGroup() {
 
   tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Memuat rapor...</td></tr>';
 
-  // Ambil nama grup untuk header
-  const { data: cls } = await supabaseClient
-    .from('classes').select('name').eq('id', classId).single();
-
-  if (info) info.textContent = `Kelas: ${cls?.name || '-'}`;
-
-  // Ambil rapor siswa di grup tsb (tanpa filter periode — ambil semua periode terbaru)
-  const { data: records, error } = await supabaseClient
-    .from('rapor_records')
-    .select(`
-      id, average_score, assignments_completed, attendance_percent, teacher_note,
-      period_id, rapor_periods(name, type, start_date, end_date),
-      subjects(name)
-    `)
-    .eq('student_id', currentUser.id)
-    .eq('class_id', classId)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    console.error(error);
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger);">Gagal: ${error.message}</td></tr>`;
-    return;
-  }
-
-  if (!records || records.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Belum ada rapor untuk grup ini.</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = records.map(r => `
-    <tr>
-      <td>${r.subjects?.name || '-'}</td>
-      <td><b>${r.average_score ?? '-'}</b></td>
-      <td>${r.assignments_completed ?? '-'}</td>
-      <td>${r.attendance_percent != null ? r.attendance_percent + '%' : '-'}</td>
-      <td>${r.teacher_note || '-'}</td>
-    </tr>
-  `).join('');
-
-  // Kalau ada chart, update juga (opsional)
-  renderSiswaRaporCharts(records);
-}
-
-async function loadSiswaRapor() {
-  const tbody = document.getElementById('siswaRekapPenilaianTbody');
-  if (!tbody) return;
-
-  tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">Memuat nilai...</td></tr>';
-
   try {
-    // Ambil nilai penilaian khusus untuk siswa ini
-    const { data, error } = await supabaseClient
-      .from('nilai_penilaian')
-      .select(`
-        nilai,
-        catatan,
-        penilaian ( nama_penilaian, tanggal )
-      `)
-      .eq('siswa_id', currentUser.id);
+    const { data: cls } = await supabaseClient
+      .from('classes').select('class_name').eq('id', Number(classId)).single();
 
-    if (error) throw error;
-    
-    if (!data || data.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">Belum ada nilai yang masuk.</td></tr>';
+    const { data: pubPeriods } = await supabaseClient
+      .from('report_periods')
+      .select('id, period_name')
+      .eq('is_published', true);
+
+    const pubIds = (pubPeriods || []).map(p => p.id);
+    if (pubIds.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Belum ada periode rapor yang dipublikasikan oleh Admin.</td></tr>';
       return;
     }
 
-    // Render tabel
-    tbody.innerHTML = data.map(d => {
-      // Menentukan warna badge (Hijau jika >= 70, Kuning jika di bawah 70)
-      const statusClass = (d.nilai !== null && d.nilai >= 70) ? '' : 'warn';
-      const nilaiTampil = d.nilai !== null ? d.nilai : '-';
-      
-      return `
-        <tr>
-          <td>
-            <b>${escapeHtml(d.penilaian?.nama_penilaian || 'Penilaian')}</b>
-            <div class="lms-muted" style="font-size:0.75rem;">${d.penilaian?.tanggal || '-'}</div>
-          </td>
-          <td><span class="lms-status ${statusClass}">${nilaiTampil}</span></td>
-          <td>${escapeHtml(d.catatan || '-')}</td>
-        </tr>
-      `;
-    }).join('');
+    const { data: records, error } = await supabaseClient
+      .from('student_reports')
+      .select(`
+        id, avg_score, assignment_done, assignment_total, attendance_percent, teacher_note,
+        period_id, report_periods(period_name),
+        subjects(subject_name)
+      `)
+      .eq('student_id', currentUser.id)
+      .eq('class_id', Number(classId))
+      .in('period_id', pubIds)
+      .order('created_at', { ascending: false });
 
-  } catch (err) {
-    console.error(err);
-    tbody.innerHTML = `<tr><td colspan="3" style="color:red;text-align:center;">Error: ${err.message}</td></tr>`;
+    if (error) throw error;
+
+    if (!records || records.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Belum ada rapor untuk grup ini.</td></tr>';
+      return;
+    }
+
+    const namaPeriode = records[0]?.report_periods?.period_name || '-';
+    if (info) info.textContent = `Kelas: ${cls?.class_name || '-'} | Periode: ${namaPeriode}`;
+
+    tbody.innerHTML = records.map(r => `
+      <tr>
+        <td>${escapeHtml(r.subjects?.subject_name || '-')}</td>
+        <td><b>${r.avg_score != null ? Number(r.avg_score).toFixed(2) : '-'}</b></td>
+        <td>${r.assignment_done ?? 0}/${r.assignment_total ?? 0}</td>
+        <td>${formatPercent(r.attendance_percent)}</td>
+        <td>${escapeHtml(r.teacher_note || '-')}</td>
+      </tr>
+    `).join('');
+
+    renderSiswaRaporCharts(records, records[0]?.period_id);
+  } catch (error) {
+    console.error(error);
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger);">Gagal: ${escapeHtml(error.message)}</td></tr>`;
   }
+}
+
+async function loadSiswaRapor() {
+  await loadSiswaRaporByGroup();
 }
 
 async function renderSiswaRaporCharts(reportRows, periodId) {
@@ -5972,7 +6049,7 @@ async function renderSiswaRaporCharts(reportRows, periodId) {
       const { data: period } = await supabaseClient.from('report_periods').select('start_date,end_date').eq('id', periodId).maybeSingle();
       const startDate = period?.start_date;
       const endDate = period ? period.end_date + 'T23:59:59' : null;
-      let q = supabaseClient.from('assignment_submissions').select('score, submitted_at, assignments:assignment_id(title, due_at)').eq('student_id', currentUser.id).eq('status', 'dinilai');
+      let q = supabaseClient.from('assignment_submissions').select('score, submitted_at').eq('student_id', currentUser.id).eq('status', 'dinilai');
       if (startDate) q = q.gte('submitted_at', startDate);
       if (endDate) q = q.lte('submitted_at', endDate);
       const { data: subs, error } = await q.order('submitted_at', { ascending: true });
@@ -5986,32 +6063,44 @@ async function renderSiswaRaporCharts(reportRows, periodId) {
       }
     }
   } catch (e) { console.warn('Line chart data error:', e.message); }
-  if (lineCanvas && lineLabels.length) {
+
+  if (lineCanvas) {
     window.__siswaLineChart = new Chart(lineCanvas, {
       type: 'line',
-      data: { labels: lineLabels, datasets: [{ label: 'Nilai Tugas', data: lineData, borderColor: '#2563eb', backgroundColor: 'rgba(37,99,235,0.12)', fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: '#2563eb' }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100, ticks: { stepSize: 20 } } } }
-    });
-  } else if (lineCanvas) {
-    window.__siswaLineChart = new Chart(lineCanvas, {
-      type: 'line',
-      data: { labels: ['Belum ada data'], datasets: [{ label: 'Nilai Tugas', data: [0], borderColor: '#94a3b8', backgroundColor: 'rgba(148,163,184,0.1)' }] },
+      data: {
+        labels: lineLabels.length ? lineLabels : ['Belum ada data'],
+        datasets: [{
+          label: 'Nilai Tugas',
+          data: lineData.length ? lineData : [0],
+          borderColor: lineLabels.length ? '#2563eb' : '#94a3b8',
+          backgroundColor: lineLabels.length ? 'rgba(37,99,235,0.12)' : 'rgba(148,163,184,0.1)',
+          fill: true,
+          tension: 0.35
+        }]
+      },
       options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } }
     });
   }
+
   const barLabels = (reportRows || []).map(r => r.subjects?.subject_name || 'Mapel');
   const barData = (reportRows || []).map(r => r.avg_score != null ? Number(r.avg_score) : 0);
   if (barCanvas) {
     window.__siswaBarChart = new Chart(barCanvas, {
       type: 'bar',
-      data: { labels: barLabels.length ? barLabels : ['Belum ada data'], datasets: [{ label: 'Rata-rata Nilai', data: barData.length ? barData : [0], backgroundColor: 'rgba(37,99,235,0.65)', borderColor: '#1d4ed8', borderWidth: 1, borderRadius: 6 }] },
-      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100, ticks: { stepSize: 20 } } } }
+      data: {
+        labels: barLabels.length ? barLabels : ['Belum ada data'],
+        datasets: [{
+          label: 'Rata-rata Nilai',
+          data: barData.length ? barData : [0],
+          backgroundColor: 'rgba(37,99,235,0.65)',
+          borderColor: '#1d4ed8',
+          borderWidth: 1,
+          borderRadius: 6
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } }
     });
   }
-}
-
-function cetakRaporSiswa() {
-  window.print();
 }
 
 // === FUNGSI TARGET HARIAN SISWA ===
