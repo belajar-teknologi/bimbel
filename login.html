@@ -1345,9 +1345,10 @@
         <button class="sidebar-item" onclick="adminNav('monitor', this)"><i class="fas fa-desktop"></i> Monitor Kuis</button>
         
         <div class="sidebar-divider"></div>
-        <button class="sidebar-item" onclick="adminNav('rapor', this)"><i class="fas fa-file-lines"></i> Rapor Digital</button>
-        <button class="sidebar-item" onclick="adminNav('pembayaran', this)"><i class="fas fa-wallet"></i> Pembayaran</button>
-        <div class="sidebar-divider"></div>
+      <button class="sidebar-item" onclick="adminNav('rapor', this)"><i class="fas fa-file-lines"></i> Rapor Digital</button>
+      <button class="sidebar-item" onclick="adminNav('pembayaran', this)"><i class="fas fa-wallet"></i> Pembayaran</button>
+      <button class="sidebar-item" onclick="adminNav('wirausaha', this)"><i class="fas fa-store"></i> Wirausaha</button>
+      <div class="sidebar-divider"></div>
         <button class="sidebar-item" onclick="adminNav('news', this)"><i class="fas fa-newspaper"></i> Berita</button>
         <button class="sidebar-item" onclick="adminNav('blocks', this)"><i class="fas fa-layer-group"></i> Blok Halaman</button>
         <button class="sidebar-item" onclick="adminNav('menus', this)"><i class="fas fa-bars-staggered"></i> Menu Navigasi</button>
@@ -1707,6 +1708,114 @@
                 </thead>
                 <tbody id="adminPembayaranTableBody">
                   <tr><td colspan="5" style="text-align:center;">Memuat data...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- ADMIN — WIRAUSAHA -->
+        <div id="admin-view-wirausaha" class="admin-view hidden">
+          <h2 style="margin-bottom: 1.5rem;">Wirausaha & Pembukuan Jualan</h2>
+
+          <!-- KPI SALDO & REKAP BULAN INI -->
+          <div class="grid-kpi">
+            <div class="kpi-card">
+              <div class="kpi-num" id="wuStatModal" style="color: var(--accent-color);">Rp 0</div>
+              <div class="kpi-label">Modal Bulan Ini</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-num" id="wuStatPemasukan" style="color: var(--success);">Rp 0</div>
+              <div class="kpi-label">Pemasukan (Jualan)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-num" id="wuStatPengeluaran" style="color: var(--danger);">Rp 0</div>
+              <div class="kpi-label">Pengeluaran (Kulakan)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-num" id="wuStatSaldo" style="color: var(--pastel-purple-ink);">Rp 0</div>
+              <div class="kpi-label">Saldo Bulan Ini</div>
+            </div>
+          </div>
+
+          <!-- FORM INPUT TRANSAKSI WIRAUSAHA -->
+          <div class="panel-box">
+            <div class="panel-title">
+              <span><i class="fas fa-plus-circle" style="color: var(--accent);"></i> Catat Transaksi Wirausaha</span>
+            </div>
+            <form onsubmit="adminCreateWirausaha(event)">
+              <div class="lms-grid">
+                <div class="lms-field">
+                  <label>Tanggal</label>
+                  <input type="date" id="wuTanggal" required>
+                </div>
+                <div class="lms-field">
+                  <label>Jenis Transaksi</label>
+                  <select id="wuJenis" required>
+                    <option value="pemasukan">💰 Pemasukan (Hasil Jualan)</option>
+                    <option value="pengeluaran">🛒 Pengeluaran (Kulakan / Belanja)</option>
+                    <option value="modal">🏦 Modal (Modal Awal / Tambah Modal)</option>
+                  </select>
+                </div>
+                <div class="lms-field">
+                  <label>Keterangan / Nama Barang</label>
+                  <input type="text" id="wuKeterangan" required placeholder="Contoh: Jual jajanan & minuman / Kulak snack">
+                </div>
+                <div class="lms-field">
+                  <label>Nominal (Rp)</label>
+                  <input type="number" id="wuNominal" required min="1" step="1" placeholder="Contoh: 50000">
+                </div>
+              </div>
+              <div class="lms-field">
+                <label>Catatan (Opsional)</label>
+                <input type="text" id="wuCatatan" placeholder="Contoh: 10 pcs @ Rp 5.000 atau beli di toko grosir">
+              </div>
+              <button type="submit" class="lms-action primary" id="btnSaveWirausaha">
+                <i class="fas fa-save"></i> Simpan Transaksi
+              </button>
+            </form>
+          </div>
+
+          <!-- LAPORAN & RIWAYAT TRANSAKSI -->
+          <div class="panel-box">
+            <div class="panel-title">
+              <span><i class="fas fa-file-invoice-dollar" style="color: var(--accent);"></i> Laporan Wirausaha Bulan Ini</span>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="lms-action sm success" onclick="exportLaporanWirausahaCSV()"><i class="fas fa-file-csv"></i> Download Excel/CSV</button>
+                <button class="lms-action sm" onclick="loadAdminWirausaha()"><i class="fas fa-sync"></i> Refresh</button>
+              </div>
+            </div>
+
+            <div class="lms-toolbar">
+              <input type="month" id="wuFilterMonth" onchange="loadAdminWirausaha()">
+              <select id="wuFilterJenis" onchange="renderAdminWirausahaTable()">
+                <option value="">Semua Jenis</option>
+                <option value="modal">Modal</option>
+                <option value="pemasukan">Pemasukan (Jualan)</option>
+                <option value="pengeluaran">Pengeluaran (Kulakan)</option>
+              </select>
+              <input type="text" id="wuSearch" placeholder="Cari keterangan / catatan..." oninput="renderAdminWirausahaTable()">
+            </div>
+
+            <!-- RINGKASAN LABA / RUGI OPERASIONAL -->
+            <div id="wuSummaryBanner" style="background: var(--bg-main-soft); border: 1px solid var(--line); border-radius: 16px; padding: 12px 16px; margin-bottom: 1rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; font-size: 0.85rem;">
+              <span>Laba/Rugi Jualan (Pemasukan - Kulakan): <strong id="wuLabaRugiText">Rp 0</strong></span>
+              <span>Total Keseluruhan Saldo Kas (Semua Bulan): <strong id="wuSaldoAllTimeText" style="color: var(--accent-color);">Rp 0</strong></span>
+            </div>
+
+            <div class="table-responsive">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Jenis</th>
+                    <th>Keterangan & Catatan</th>
+                    <th>Nominal</th>
+                    <th style="width: 70px;">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="adminWirausahaTableBody">
+                  <tr><td colspan="5" style="text-align:center;">Memuat data wirausaha...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -2804,7 +2913,9 @@ const ADMIN_LOADERS = {
   settings: () => { loadCloudinarySettings(); loadAdminSettings(); },
   stats: () => loadAdminStats(),
   pendaftar: () => loadAdminPendaftar(),
-  rapor: () => { loadAdminRaporPeriods(); loadAdminClasses(); loadAdminRapor(); }
+  rapor: () => { loadAdminRaporPeriods(); loadAdminClasses(); loadAdminRapor(); },
+  pembayaran: () => loadAdminPembayaran(),
+  wirausaha: () => loadAdminWirausaha()
 };
 
 function adminNav(view, btn) {
@@ -2849,9 +2960,8 @@ function siswaNav(view, btn) {
     assignments: () => loadSiswaAssignments(),
     files: () => loadSiswaFiles(),
     teachermenus: () => loadSiswaTeacherMenus(),
-    // --- BAGIAN YANG DIUBAH ---
-    rapor: () => populateSiswaRaporGroups(), 
-    // ---------------------------
+    rapor: () => populateSiswaRaporGroups(),
+    pembayaran: () => loadSiswaPembayaran(),
     dailygoals: () => loadSiswaDailyGoals()
   };
   map[view]?.();
@@ -7333,6 +7443,304 @@ function tampilkanStrukSiswa(pay) {
 
 function cetakStrukPembayaran() {
   window.print();
+}
+
+// ============================================================
+// MODUL WIRAUSAHA (ADMIN) — MODAL, PEMASUKAN, KULAKAN & SALDO
+// ============================================================
+let WIRAUSAHA_MONTH_CACHE = [];
+
+function getTodayDateISO() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getMonthDateRange(ym) {
+  const [yStr, mStr] = (ym || getCurrentYearMonth()).split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  const start = `${yStr}-${mStr}-01`;
+  const lastDay = new Date(y, m, 0).getDate();
+  const end = `${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}`;
+  return { start, end };
+}
+
+async function loadAdminWirausaha() {
+  const tglInput = document.getElementById('wuTanggal');
+  if (tglInput && !tglInput.value) {
+    tglInput.value = getTodayDateISO();
+  }
+
+  const monthInput = document.getElementById('wuFilterMonth');
+  if (monthInput && !monthInput.value) {
+    monthInput.value = getCurrentYearMonth();
+  }
+
+  const ym = monthInput ? monthInput.value : getCurrentYearMonth();
+  const { start, end } = getMonthDateRange(ym);
+
+  const tbody = document.getElementById('adminWirausahaTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Memuat data wirausaha...</td></tr>';
+  }
+
+  try {
+    // 1. Ambil data transaksi bulan terpilih + seluruh data untuk saldo kas keseluruhan
+    const [monthRes, allRes] = await Promise.all([
+      supabaseClient
+        .from('wirausaha_transaksi')
+        .select('*')
+        .gte('tanggal', start)
+        .lte('tanggal', end)
+        .order('tanggal', { ascending: false })
+        .order('created_at', { ascending: false }),
+      supabaseClient
+        .from('wirausaha_transaksi')
+        .select('jenis, nominal')
+    ]);
+
+    if (monthRes.error) throw monthRes.error;
+    if (allRes.error) throw allRes.error;
+
+    WIRAUSAHA_MONTH_CACHE = monthRes.data || [];
+
+    // Hitung KPI Bulan Ini
+    let totalModal = 0;
+    let totalPemasukan = 0;
+    let totalPengeluaran = 0;
+
+    WIRAUSAHA_MONTH_CACHE.forEach(item => {
+      const nom = Number(item.nominal || 0);
+      if (item.jenis === 'modal') totalModal += nom;
+      else if (item.jenis === 'pemasukan') totalPemasukan += nom;
+      else if (item.jenis === 'pengeluaran') totalPengeluaran += nom;
+    });
+
+    const saldoBulanIni = totalModal + totalPemasukan - totalPengeluaran;
+    const labaRugiJualan = totalPemasukan - totalPengeluaran;
+
+    // Hitung Total Saldo Kas Keseluruhan (Semua Bulan)
+    let saldoAllTime = 0;
+    (allRes.data || []).forEach(item => {
+      const nom = Number(item.nominal || 0);
+      if (item.jenis === 'modal' || item.jenis === 'pemasukan') saldoAllTime += nom;
+      else if (item.jenis === 'pengeluaran') saldoAllTime -= nom;
+    });
+
+    // Update Tampilan KPI & Ringkasan
+    const elModal = document.getElementById('wuStatModal');
+    const elMasuk = document.getElementById('wuStatPemasukan');
+    const elKeluar = document.getElementById('wuStatPengeluaran');
+    const elSaldo = document.getElementById('wuStatSaldo');
+    const elLaba = document.getElementById('wuLabaRugiText');
+    const elAllTime = document.getElementById('wuSaldoAllTimeText');
+
+    if (elModal) elModal.innerText = formatRupiah(totalModal);
+    if (elMasuk) elMasuk.innerText = formatRupiah(totalPemasukan);
+    if (elKeluar) elKeluar.innerText = formatRupiah(totalPengeluaran);
+
+    if (elSaldo) {
+      elSaldo.innerText = (saldoBulanIni < 0 ? '- ' : '') + formatRupiah(Math.abs(saldoBulanIni));
+      elSaldo.style.color = saldoBulanIni < 0 ? 'var(--danger)' : 'var(--pastel-purple-ink)';
+    }
+
+    if (elLaba) {
+      elLaba.innerText = (labaRugiJualan < 0 ? '- ' : '+ ') + formatRupiah(Math.abs(labaRugiJualan));
+      elLaba.style.color = labaRugiJualan < 0 ? 'var(--danger)' : 'var(--success)';
+    }
+
+    if (elAllTime) {
+      elAllTime.innerText = (saldoAllTime < 0 ? '- ' : '') + formatRupiah(Math.abs(saldoAllTime));
+      elAllTime.style.color = saldoAllTime < 0 ? 'var(--danger)' : 'var(--accent-color)';
+    }
+
+    renderAdminWirausahaTable();
+  } catch (err) {
+    console.error('Error loadAdminWirausaha:', err);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger)">Gagal memuat: ${escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+}
+
+function renderAdminWirausahaTable() {
+  const tbody = document.getElementById('adminWirausahaTableBody');
+  if (!tbody) return;
+
+  const jenisFilter = document.getElementById('wuFilterJenis')?.value || '';
+  const q = (document.getElementById('wuSearch')?.value || '').toLowerCase();
+
+  const rows = WIRAUSAHA_MONTH_CACHE.filter(item => {
+    if (jenisFilter && item.jenis !== jenisFilter) return false;
+    if (q && !((item.keterangan || '') + ' ' + (item.catatan || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Belum ada catatan transaksi wirausaha pada periode ini.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = rows.map(item => {
+    let badgeHtml = '';
+    let nominalPrefix = '';
+    let nominalColor = 'var(--text-main)';
+
+    if (item.jenis === 'modal') {
+      badgeHtml = '<span class="lms-status info"><i class="fas fa-piggy-bank"></i> Modal</span>';
+      nominalPrefix = '+ ';
+      nominalColor = 'var(--accent-color)';
+    } else if (item.jenis === 'pemasukan') {
+      badgeHtml = '<span class="lms-status"><i class="fas fa-arrow-trend-up"></i> Pemasukan</span>';
+      nominalPrefix = '+ ';
+      nominalColor = 'var(--success)';
+    } else {
+      badgeHtml = '<span class="lms-status danger"><i class="fas fa-cart-shopping"></i> Kulakan</span>';
+      nominalPrefix = '- ';
+      nominalColor = 'var(--danger)';
+    }
+
+    return `
+      <tr>
+        <td style="white-space:nowrap;">${formatDate(item.tanggal)}</td>
+        <td>${badgeHtml}</td>
+        <td>
+          <strong>${escapeHtml(item.keterangan)}</strong>
+          ${item.catatan ? `<div class="lms-muted" style="font-size:0.78rem;">${escapeHtml(item.catatan)}</div>` : ''}
+        </td>
+        <td style="font-weight:800; color:${nominalColor}; white-space:nowrap;">
+          ${nominalPrefix}${formatRupiah(item.nominal)}
+        </td>
+        <td>
+          <button class="lms-action sm danger" onclick="adminDeleteWirausaha(${item.id})" title="Hapus transaksi">
+            <i class="fas fa-trash"></i>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function adminCreateWirausaha(e) {
+  e.preventDefault();
+  const btn = document.getElementById('btnSaveWirausaha');
+  const orig = btn ? btn.innerHTML : '';
+
+  const tanggal = document.getElementById('wuTanggal').value;
+  const jenis = document.getElementById('wuJenis').value;
+  const keterangan = document.getElementById('wuKeterangan').value.trim();
+  const nominal = Number(document.getElementById('wuNominal').value);
+  const catatan = document.getElementById('wuCatatan').value.trim() || null;
+
+  if (!tanggal || !jenis || !keterangan || !Number.isFinite(nominal) || nominal <= 0) {
+    showToast('⚠️ Lengkapi tanggal, keterangan, dan nominal yang valid.');
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+  }
+
+  try {
+    const { error } = await supabaseClient
+      .from('wirausaha_transaksi')
+      .insert({
+        tanggal,
+        jenis,
+        keterangan,
+        nominal,
+        catatan,
+        created_by: currentUser.id
+      });
+
+    if (error) throw error;
+
+    showToast('✅ Transaksi wirausaha berhasil dicatat!');
+    document.getElementById('wuKeterangan').value = '';
+    document.getElementById('wuNominal').value = '';
+    document.getElementById('wuCatatan').value = '';
+
+    // Sinkronkan filter bulan dengan tanggal yang baru diinput agar langsung terlihat
+    const monthInput = document.getElementById('wuFilterMonth');
+    if (monthInput && tanggal.length >= 7) {
+      monthInput.value = tanggal.slice(0, 7);
+    }
+
+    await loadAdminWirausaha();
+  } catch (err) {
+    showToast('❌ Gagal menyimpan: ' + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = orig;
+    }
+  }
+}
+
+async function adminDeleteWirausaha(id) {
+  if (!confirm('Hapus catatan transaksi wirausaha ini?')) return;
+  try {
+    const { error } = await supabaseClient
+      .from('wirausaha_transaksi')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw error;
+    showToast('🗑️ Transaksi dihapus.');
+    await loadAdminWirausaha();
+  } catch (err) {
+    showToast('❌ Gagal menghapus: ' + err.message);
+  }
+}
+
+function exportLaporanWirausahaCSV() {
+  if (!WIRAUSAHA_MONTH_CACHE.length) {
+    showToast('⚠️ Tidak ada data transaksi untuk di-export pada bulan ini.');
+    return;
+  }
+
+  const ym = document.getElementById('wuFilterMonth')?.value || getCurrentYearMonth();
+  const headers = ['Tanggal', 'Jenis', 'Keterangan', 'Catatan', 'Nominal'];
+  const csvRows = [headers.join(',')];
+
+  let modal = 0, masuk = 0, keluar = 0;
+
+  WIRAUSAHA_MONTH_CACHE.forEach(r => {
+    const nom = Number(r.nominal || 0);
+    if (r.jenis === 'modal') modal += nom;
+    else if (r.jenis === 'pemasukan') masuk += nom;
+    else if (r.jenis === 'pengeluaran') keluar += nom;
+
+    const row = [
+      `"${r.tanggal}"`,
+      `"${r.jenis.toUpperCase()}"`,
+      `"${String(r.keterangan || '').replace(/"/g, '""')}"`,
+      `"${String(r.catatan || '').replace(/"/g, '""')}"`,
+      nom
+    ];
+    csvRows.push(row.join(','));
+  });
+
+  csvRows.push('');
+  csvRows.push(`"Total Modal",,,,${modal}`);
+  csvRows.push(`"Total Pemasukan (Jualan)",,,,${masuk}`);
+  csvRows.push(`"Total Pengeluaran (Kulakan)",,,,${keluar}`);
+  csvRows.push(`"Saldo Bulan Ini",,,,${modal + masuk - keluar}`);
+
+  const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Laporan-Wirausaha-${ym}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('✅ Laporan CSV berhasil diunduh.');
 }
 </script>
 </body>

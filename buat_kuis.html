@@ -39,7 +39,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; }
 <div id="toast-container" class="fixed top-5 right-5 z-[100] flex flex-col gap-2 max-w-sm"></div>
 <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden" onclick="closeModal()"></div>
 <div id="modal-container" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
-<div id="modal-content" class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto custom-scrollbar p-6 relative">
+<div id="modal-content" class="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] overflow-y-auto custom-scrollbar p-6 relative">
 <button onclick="closeModal()" class="absolute top-4 right-4 text-slate-400 hover:text-slate-600 p-2 rounded-lg z-10"><i class="fa-solid fa-xmark text-xl"></i></button>
 <div id="modal-body"></div>
 </div>
@@ -91,7 +91,7 @@ body { font-family: 'Plus Jakarta Sans', sans-serif; }
 </div>
 
 <script>
-  // ==========================================================
+// ==========================================================
 // BRIDGE SESI LMS & KREDENSIAL API (FIX)
 // ==========================================================
 (function() {
@@ -177,20 +177,47 @@ function getMasterMateri() {
 function getMasterLevel() {
   return (typeof LEVEL_KOGNITIF_TKA !== "undefined" && LEVEL_KOGNITIF_TKA) ? LEVEL_KOGNITIF_TKA : {};
 }
-function formatTopikKurikulum({ elemen, subElemen, kompetensi, level, proses }) {
+function formatTopikKurikulum({ elemen = [], subElemen = [], kompetensi = [], level = [], proses = [] }) {
   const parts = [];
-  if (subElemen && kompetensi && kompetensi !== "__SEMUA__") {
-    parts.push(`${subElemen}: ${kompetensi}`);
-  } else if (subElemen) {
-    parts.push(elemen ? `${elemen} — ${subElemen}` : subElemen);
-  } else if (elemen) {
-    parts.push(elemen);
+  if (kompetensi.length) {
+    parts.push(kompetensi.length <= 2 ? kompetensi.join("; ") : `${kompetensi.slice(0, 2).join("; ")} (+${kompetensi.length - 2} indikator lainnya)`);
+  } else if (subElemen.length) {
+    parts.push(subElemen.join(", "));
+  } else if (elemen.length) {
+    parts.push(elemen.join(", "));
   }
-  if (level) {
-    const lvlShort = level.split("-")[0].trim();
-    parts.push(proses ? `[${lvlShort} · ${proses}]` : `[${lvlShort}]`);
+  if (level.length) {
+    const lvlShort = level.map(l => l.split("-")[0].trim()).join(", ");
+    parts.push(proses.length ? `[${lvlShort} · ${proses.join(", ")}]` : `[${lvlShort}]`);
   }
   return parts.join(" ");
+}
+
+/* Helper Chat Konsultasi Teks Biasa (Non-JSON) */
+async function fetchGeminiChat(contents, systemPrompt, apiKey) {
+  let lastError = null;
+  for (const model of GEMINI_MODELS) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const payload = {
+      contents,
+      systemInstruction: systemPrompt ? { parts: [{ text: systemPrompt }] } : undefined,
+      generationConfig: { temperature: 0.7 }
+    };
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) return await res.json();
+      if (res.status === 404) continue;
+      const errBody = await res.text();
+      throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 120)}`);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Gagal menghubungi Gemini untuk konsultasi.");
 }
 
 let appState = { currentUser: null, db: null, activeView: "paket" };
@@ -694,7 +721,9 @@ let __activeTabPaket = "info";
 let __tempSoalAI = [];
 let __tempSoalAIMeta = {
   mapel: "", kelas: "", topik: "",
-  jenjang: "", elemen: "", subElemen: "", kompetensi: "", level: "", proses: ""
+  jenjang: "",
+  elemen: [], subElemen: [], kompetensi: [], level: [], proses: [],
+  keterangan: "", chatHistory: []
 };
 
 /* ---------- LIST PAKET ---------- */
@@ -772,7 +801,9 @@ function showBuatPaketModal(editId = null, defaultTab = "info") {
   __tempSoalAI = [];
   __tempSoalAIMeta = {
     mapel: "", kelas: "", topik: "",
-    jenjang: "", elemen: "", subElemen: "", kompetensi: "", level: "", proses: ""
+    jenjang: "",
+    elemen: [], subElemen: [], kompetensi: [], level: [], proses: [],
+    keterangan: "", chatHistory: []
   };
 
   let paket = { nama: "", mapel_kode: "", kelas: "", durasi_menit: 30, aktif: true, acak_soal: false, acak_pilihan: false };
@@ -920,18 +951,39 @@ function hapusLinkMateri(i) {
   renderLinksList();
 }
 
-/* ---------- TAB 2: GENERATE AI + PILIH MATERI KURIKULUM ---------- */
+/* ---------- TAB 2: GENERATE AI + MULTI-CEKLIS KURIKULUM + KONSULTASI AI ---------- */
 function savePaketAIMetaFromDOM() {
   if (!document.getElementById("ai-topik")) return;
   __tempSoalAIMeta.mapel = document.getElementById("ai-mapel")?.value || __tempSoalAIMeta.mapel;
   __tempSoalAIMeta.kelas = document.getElementById("ai-kelas")?.value || __tempSoalAIMeta.kelas;
   __tempSoalAIMeta.topik = document.getElementById("ai-topik")?.value || __tempSoalAIMeta.topik;
   __tempSoalAIMeta.jenjang = document.getElementById("ai-jenjang")?.value ?? __tempSoalAIMeta.jenjang;
-  __tempSoalAIMeta.elemen = document.getElementById("ai-elemen")?.value ?? __tempSoalAIMeta.elemen;
-  __tempSoalAIMeta.subElemen = document.getElementById("ai-sub-elemen")?.value ?? __tempSoalAIMeta.subElemen;
-  __tempSoalAIMeta.kompetensi = document.getElementById("ai-kompetensi")?.value ?? __tempSoalAIMeta.kompetensi;
-  __tempSoalAIMeta.level = document.getElementById("ai-level")?.value ?? __tempSoalAIMeta.level;
-  __tempSoalAIMeta.proses = document.getElementById("ai-proses")?.value ?? __tempSoalAIMeta.proses;
+  __tempSoalAIMeta.keterangan = document.getElementById("ai-keterangan")?.value ?? __tempSoalAIMeta.keterangan;
+}
+
+function renderChecklistBox(title, stepNo, list, selectedArr, toggleFnName, selectAllFnName, emptyMsg) {
+  const allSelected = list.length > 0 && list.every(item => selectedArr.includes(item));
+  return `
+    <div class="bg-white border border-indigo-200/80 rounded-xl p-2.5 flex flex-col">
+      <div class="flex items-center justify-between gap-1 mb-1.5 pb-1 border-b border-slate-100">
+        <span class="text-[10px] font-bold text-slate-700">${stepNo}. ${title} ${selectedArr.length ? `<span class="bg-indigo-600 text-white px-1.5 py-0.2 rounded-full text-[9px]">${selectedArr.length}</span>` : ''}</span>
+        ${list.length ? `
+          <button type="button" onclick="${selectAllFnName}(${!allSelected})" class="text-[9px] font-bold text-indigo-600 hover:underline">
+            ${allSelected ? 'Reset' : 'Pilih Semua'}
+          </button>
+        ` : ''}
+      </div>
+      <div class="max-h-32 overflow-y-auto custom-scrollbar space-y-1 pr-1">
+        ${list.length ? list.map((item, idx) => {
+          const checked = selectedArr.includes(item);
+          return `
+            <label class="flex items-start gap-2 p-1 rounded-lg hover:bg-indigo-50/70 cursor-pointer text-[11px] leading-snug ${checked ? 'bg-indigo-50 font-semibold text-indigo-900' : 'text-slate-700'}">
+              <input type="checkbox" ${checked ? 'checked' : ''} onchange="${toggleFnName}(${idx})" class="mt-0.5 accent-indigo-600 rounded cursor-pointer shrink-0">
+              <span>${esc(item)}</span>
+            </label>`;
+        }).join("") : `<div class="text-[10px] text-slate-400 italic py-3 text-center">${emptyMsg}</div>`}
+      </div>
+    </div>`;
 }
 
 function renderPaketAITab(mapelAll, kelasList) {
@@ -940,19 +992,59 @@ function renderPaketAITab(mapelAll, kelasList) {
   const totalAI = __tempSoalAI.length;
   const master = getMasterMateri();
   const levels = getMasterLevel();
+  const m = __tempSoalAIMeta;
 
-  if (!__tempSoalAIMeta.mapel && window.__paketTemp?.mapel_kode) __tempSoalAIMeta.mapel = window.__paketTemp.mapel_kode;
-  if (!__tempSoalAIMeta.kelas && window.__paketTemp?.kelas) __tempSoalAIMeta.kelas = window.__paketTemp.kelas;
+  if (!Array.isArray(m.elemen)) m.elemen = [];
+  if (!Array.isArray(m.subElemen)) m.subElemen = [];
+  if (!Array.isArray(m.kompetensi)) m.kompetensi = [];
+  if (!Array.isArray(m.level)) m.level = [];
+  if (!Array.isArray(m.proses)) m.proses = [];
+  if (!Array.isArray(m.chatHistory)) m.chatHistory = [];
+
+  if (!m.mapel && window.__paketTemp?.mapel_kode) m.mapel = window.__paketTemp.mapel_kode;
+  if (!m.kelas && window.__paketTemp?.kelas) m.kelas = window.__paketTemp.kelas;
 
   const jenjangList = Object.keys(master);
-  const elemenList = (__tempSoalAIMeta.jenjang && master[__tempSoalAIMeta.jenjang])
-    ? Object.keys(master[__tempSoalAIMeta.jenjang].elemen || {}) : [];
-  const subElemenList = (__tempSoalAIMeta.jenjang && __tempSoalAIMeta.elemen && master[__tempSoalAIMeta.jenjang]?.elemen?.[__tempSoalAIMeta.elemen])
-    ? Object.keys(master[__tempSoalAIMeta.jenjang].elemen[__tempSoalAIMeta.elemen] || {}) : [];
-  const kompetensiList = (__tempSoalAIMeta.jenjang && __tempSoalAIMeta.elemen && __tempSoalAIMeta.subElemen)
-    ? (master[__tempSoalAIMeta.jenjang]?.elemen?.[__tempSoalAIMeta.elemen]?.[__tempSoalAIMeta.subElemen] || []) : [];
+  const elemenList = (m.jenjang && master[m.jenjang]) ? Object.keys(master[m.jenjang].elemen || {}) : [];
+
+  let subElemenList = [];
+  if (m.jenjang && m.elemen.length) {
+    m.elemen.forEach(elName => {
+      const subs = Object.keys(master[m.jenjang]?.elemen?.[elName] || {});
+      subs.forEach(s => { if (!subElemenList.includes(s)) subElemenList.push(s); });
+    });
+  }
+
+  let kompetensiList = [];
+  if (m.jenjang && m.elemen.length && m.subElemen.length) {
+    m.elemen.forEach(elName => {
+      m.subElemen.forEach(subName => {
+        const komps = master[m.jenjang]?.elemen?.[elName]?.[subName] || [];
+        komps.forEach(k => { if (!kompetensiList.includes(k)) kompetensiList.push(k); });
+      });
+    });
+  }
+
   const levelList = Object.keys(levels);
-  const prosesList = (__tempSoalAIMeta.level && levels[__tempSoalAIMeta.level]) ? levels[__tempSoalAIMeta.level] : [];
+  let prosesList = [];
+  if (m.level.length) {
+    m.level.forEach(lv => {
+      (levels[lv] || []).forEach(pr => { if (!prosesList.includes(pr)) prosesList.push(pr); });
+    });
+  }
+
+  window.__aiListCache = { elemenList, subElemenList, kompetensiList, levelList, prosesList };
+
+  const chatHtml = m.chatHistory.length ? m.chatHistory.map((msg, idx) => `
+    <div class="p-2 rounded-lg text-[11px] leading-relaxed ${msg.role === 'user' ? 'bg-indigo-600 text-white ml-6' : 'bg-white border border-slate-200 text-slate-700 mr-4'}">
+      <div class="font-bold text-[9px] opacity-75 mb-0.5">${msg.role === 'user' ? 'Anda' : 'Asisten Kurikulum AI'}</div>
+      <div class="whitespace-pre-wrap">${esc(msg.text)}</div>
+      ${msg.role === 'model' ? `
+        <button type="button" onclick="salinSaranKeKeterangan(${idx})" class="mt-1.5 text-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold px-2 py-0.5 rounded">
+          <i class="fa-solid fa-arrow-left"></i> Pakai sebagai Rincian Soal
+        </button>` : ''}
+    </div>
+  `).join("") : `<div class="text-[10px] text-slate-400 italic text-center py-4">Tanyakan ide soal, pembagian level kognitif, atau kisi-kisi ke AI sebelum generate...</div>`;
 
   el.innerHTML = `
     <div class="space-y-4">
@@ -962,78 +1054,91 @@ function renderPaketAITab(mapelAll, kelasList) {
           <button onclick="showGeminiModal()" class="underline font-bold">Isi Sekarang</button>
         </div>
       ` : `
-        <div class="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800">
-          <i class="fa-solid fa-circle-check"></i> API Key Gemini terdeteksi.
-          <button onclick="showGeminiModal()" class="underline font-bold ml-1">Ubah</button>
+        <div class="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-800 flex justify-between items-center">
+          <span><i class="fa-solid fa-circle-check"></i> API Key Gemini terdeteksi.</span>
+          <button onclick="showGeminiModal()" class="underline font-bold">Ubah</button>
         </div>
       `}
 
-      <!-- Pilihan Materi Kurikulum (MASTER_MATERI_TKA.js) -->
+      <!-- Pilihan Materi Kurikulum Multi-Ceklis -->
       ${jenjangList.length ? `
         <div class="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl space-y-2.5">
-          <div class="font-bold text-indigo-900 flex items-center gap-1.5 text-xs">
-            <i class="fa-solid fa-book-open text-indigo-600"></i> Pilih Materi Sesuai Kurikulum (TKA)
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">1. Jenjang</label>
-              <select id="ai-jenjang" onchange="onAIChangeJenjang()" class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="font-bold text-indigo-900 flex items-center gap-1.5 text-xs">
+              <i class="fa-solid fa-list-check text-indigo-600"></i> Pilih Materi Kurikulum (Bisa Ceklis Banyak)
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-[10px] font-bold text-slate-600">1. Jenjang:</label>
+              <select id="ai-jenjang" onchange="onAIChangeJenjang()" class="px-2.5 py-1 border border-indigo-300 rounded-lg bg-white text-xs font-bold text-indigo-900">
                 <option value="">-- Pilih Jenjang --</option>
-                ${jenjangList.map(j => `<option value="${esc(j)}" ${__tempSoalAIMeta.jenjang === j ? 'selected' : ''}>${esc(j)}</option>`).join("")}
+                ${jenjangList.map(j => `<option value="${esc(j)}" ${m.jenjang === j ? 'selected' : ''}>${esc(j)}</option>`).join("")}
               </select>
             </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">2. Elemen / Materi</label>
-              <select id="ai-elemen" onchange="onAIChangeElemen()" ${elemenList.length ? '' : 'disabled'} class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs disabled:bg-slate-100">
-                <option value="">-- Pilih Elemen --</option>
-                ${elemenList.map(e => `<option value="${esc(e)}" ${__tempSoalAIMeta.elemen === e ? 'selected' : ''}>${esc(e)}</option>`).join("")}
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">3. Sub-elemen / Submateri</label>
-              <select id="ai-sub-elemen" onchange="onAIChangeSubElemen()" ${subElemenList.length ? '' : 'disabled'} class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs disabled:bg-slate-100">
-                <option value="">-- Pilih Sub-elemen --</option>
-                ${subElemenList.map(s => `<option value="${esc(s)}" ${__tempSoalAIMeta.subElemen === s ? 'selected' : ''}>${esc(s)}</option>`).join("")}
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">4. Rincian Kompetensi / Indikator</label>
-              <select id="ai-kompetensi" onchange="onAIChangeKompetensi()" ${kompetensiList.length ? '' : 'disabled'} class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs disabled:bg-slate-100">
-                <option value="">-- Pilih Kompetensi --</option>
-                ${kompetensiList.length ? `<option value="__SEMUA__" ${__tempSoalAIMeta.kompetensi === '__SEMUA__' ? 'selected' : ''}>★ Semua Kompetensi pada Sub-elemen ini</option>` : ''}
-                ${kompetensiList.map(k => `<option value="${esc(k)}" ${__tempSoalAIMeta.kompetensi === k ? 'selected' : ''}>${esc(k)}</option>`).join("")}
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">5. Level Kognitif (Opsional)</label>
-              <select id="ai-level" onchange="onAIChangeLevel()" class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs">
-                <option value="">Campuran (Level 1, 2, dan 3)</option>
-                ${levelList.map(l => `<option value="${esc(l)}" ${__tempSoalAIMeta.level === l ? 'selected' : ''}>${esc(l)}</option>`).join("")}
-              </select>
-            </div>
-            <div>
-              <label class="block text-[10px] font-bold text-slate-600 mb-1">6. Proses Berpikir (Opsional)</label>
-              <select id="ai-proses" onchange="onAIChangeProses()" ${prosesList.length ? '' : 'disabled'} class="w-full px-2.5 py-2 border rounded-xl bg-white text-xs disabled:bg-slate-100">
-                <option value="">-- Semua Proses Berpikir --</option>
-                ${prosesList.map(pr => `<option value="${esc(pr)}" ${__tempSoalAIMeta.proses === pr ? 'selected' : ''}>${esc(pr)}</option>`).join("")}
-              </select>
-            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            ${renderChecklistBox("Elemen / Materi", "2", elemenList, m.elemen, "toggleAIElemen", "selectAllAIElemen", "Pilih jenjang dulu")}
+            ${renderChecklistBox("Sub-elemen / Submateri", "3", subElemenList, m.subElemen, "toggleAISubElemen", "selectAllAISubElemen", "Centang elemen dulu")}
+            ${renderChecklistBox("Kompetensi / Indikator", "4", kompetensiList, m.kompetensi, "toggleAIKompetensi", "selectAllAIKompetensi", "Centang sub-elemen dulu")}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            ${renderChecklistBox("Level Kognitif (Opsional)", "5", levelList, m.level, "toggleAILevel", "selectAllAILevel", "Tidak tersedia")}
+            ${renderChecklistBox("Proses Berpikir (Opsional)", "6", prosesList, m.proses, "toggleAIProses", "selectAllAIProses", "Centang level kognitif dulu")}
           </div>
         </div>
       ` : ''}
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div class="sm:col-span-2">
-          <label class="block font-semibold mb-1">Topik / Materi (Otomatis dari pilihan di atas atau ketik manual) *</label>
-          <input id="ai-topik" value="${esc(__tempSoalAIMeta.topik || '')}" placeholder="Otomatis terisi saat memilih materi di atas..." class="w-full px-3 py-2 border rounded-xl">
+      <!-- AREA 2 KOLOM: Kiri (Topik, Mapel, Kelas) | Kanan (Kotak Keterangan Besar + Konsultasi AI) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+        <!-- Kolom Kiri -->
+        <div class="lg:col-span-5 space-y-3 flex flex-col justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div>
+            <label class="block font-semibold mb-1 text-slate-700">Topik / Materi (Otomatis dari ceklis atau ketik manual) *</label>
+            <textarea id="ai-topik" rows="4" placeholder="Otomatis terisi saat mencentang elemen/indikator di atas..." class="w-full px-3 py-2 border rounded-xl bg-white text-xs focus:ring-2 focus:ring-indigo-500 outline-none">${esc(m.topik || '')}</textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block font-semibold mb-1 text-slate-700">Mata Pelajaran *</label>
+              <input id="ai-mapel" type="text" value="${esc(m.mapel || '')}" placeholder="Contoh: Matematika" class="w-full px-3 py-2 border rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+            </div>
+            <div>
+              <label class="block font-semibold mb-1 text-slate-700">Kelas *</label>
+              <input id="ai-kelas" type="text" value="${esc(m.kelas || '')}" placeholder="Contoh: 6 / 8A" class="w-full px-3 py-2 border rounded-xl bg-white focus:ring-2 focus:ring-indigo-500 outline-none">
+            </div>
+          </div>
         </div>
-        <div>
-          <label class="block font-semibold mb-1">Mata Pelajaran *</label>
-          <input id="ai-mapel" type="text" value="${esc(__tempSoalAIMeta.mapel || '')}" placeholder="Contoh: Matematika" class="w-full px-3 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">
-        </div>
-        <div>
-          <label class="block font-semibold mb-1">Kelas *</label>
-          <input id="ai-kelas" type="text" value="${esc(__tempSoalAIMeta.kelas || '')}" placeholder="Contoh: 6 / 8A" class="w-full px-3 py-2 border rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none">
+
+        <!-- Kolom Kanan: Kotak Keterangan Besar + Konsultasi AI -->
+        <div class="lg:col-span-7 bg-indigo-50/40 border border-indigo-200 rounded-xl p-3 flex flex-col space-y-2.5">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-bold text-indigo-950 flex items-center gap-1.5">
+                <i class="fa-solid fa-file-lines text-indigo-600"></i> Rincian Jenis & Karakteristik Soal (Prompt Tambahan)
+              </label>
+              ${m.keterangan ? `<button type="button" onclick="__tempSoalAIMeta.keterangan='';renderPaketModal()" class="text-[10px] text-red-500 hover:underline">Hapus</button>` : ''}
+            </div>
+            <textarea id="ai-keterangan" rows="3" placeholder="Perinci jenis soal yang diinginkan, misal:&#10;- Gunakan konteks cerita kehidupan sehari-hari siswa SD&#10;- Sertakan soal penalaran bertingkat&#10;- Hindari soal hafalan rumus langsung" class="w-full px-3 py-2 border border-indigo-200 rounded-xl bg-white text-xs focus:ring-2 focus:ring-indigo-500 outline-none">${esc(m.keterangan || '')}</textarea>
+          </div>
+
+          <!-- Mini Chat Konsultasi AI -->
+          <div class="border-t border-indigo-200/80 pt-2 flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="font-bold text-[11px] text-fuchsia-900 flex items-center gap-1.5">
+                <i class="fa-solid fa-comments text-fuchsia-600"></i> Konsultasi / Tanya Jawab dengan AI Dulu
+              </span>
+              ${m.chatHistory.length ? `<button type="button" onclick="__tempSoalAIMeta.chatHistory=[];renderPaketModal()" class="text-[10px] text-slate-400 hover:text-red-500">Bersihkan Chat</button>` : ''}
+            </div>
+            <div id="ai-chat-box" class="bg-slate-100/80 border border-slate-200 rounded-xl p-2 max-h-36 overflow-y-auto custom-scrollbar space-y-2 mb-2">
+              ${chatHtml}
+            </div>
+            <div class="flex gap-1.5">
+              <input id="ai-chat-input" type="text" onkeydown="if(event.key==='Enter'){event.preventDefault();kirimKonsultasiAI();}" placeholder="Tanya AI dulu, misal: Susunkan kisi-kisi dari indikator terpilih..." class="flex-1 px-3 py-1.5 border border-indigo-200 rounded-xl bg-white text-xs outline-none focus:ring-2 focus:ring-fuchsia-500">
+              <button type="button" id="ai-chat-btn" onclick="kirimKonsultasiAI()" class="px-3 py-1.5 bg-fuchsia-600 hover:bg-fuchsia-700 text-white font-bold rounded-xl text-xs whitespace-nowrap">
+                <i class="fa-solid fa-paper-plane"></i> Tanya
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1057,8 +1162,11 @@ function renderPaketAITab(mapelAll, kelasList) {
     </div>`;
 
   if (totalAI > 0) renderHasilAIPreview();
+  const chatBox = document.getElementById("ai-chat-box");
+  if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
 }
 
+/* ---------- HANDLER MULTI-CEKLIS KURIKULUM ---------- */
 function syncTopikAIUntukKurikulum() {
   const m = __tempSoalAIMeta;
   const formatted = formatTopikKurikulum(m);
@@ -1066,42 +1174,147 @@ function syncTopikAIUntukKurikulum() {
   if (m.jenjang && !m.mapel) m.mapel = "Matematika";
   renderPaketModal();
 }
+
 function onAIChangeJenjang() {
   savePaketAIMetaFromDOM();
   __tempSoalAIMeta.jenjang = document.getElementById("ai-jenjang")?.value || "";
-  __tempSoalAIMeta.elemen = "";
-  __tempSoalAIMeta.subElemen = "";
-  __tempSoalAIMeta.kompetensi = "";
+  __tempSoalAIMeta.elemen = [];
+  __tempSoalAIMeta.subElemen = [];
+  __tempSoalAIMeta.kompetensi = [];
   syncTopikAIUntukKurikulum();
 }
-function onAIChangeElemen() {
+
+function toggleArrayItem(arr, val) {
+  const i = arr.indexOf(val);
+  if (i >= 0) arr.splice(i, 1);
+  else arr.push(val);
+}
+
+function toggleAIElemen(idx) {
   savePaketAIMetaFromDOM();
-  __tempSoalAIMeta.elemen = document.getElementById("ai-elemen")?.value || "";
-  __tempSoalAIMeta.subElemen = "";
-  __tempSoalAIMeta.kompetensi = "";
+  const val = window.__aiListCache?.elemenList?.[idx];
+  if (!val) return;
+  toggleArrayItem(__tempSoalAIMeta.elemen, val);
+  __tempSoalAIMeta.subElemen = [];
+  __tempSoalAIMeta.kompetensi = [];
   syncTopikAIUntukKurikulum();
 }
-function onAIChangeSubElemen() {
+function selectAllAIElemen(selectAll) {
   savePaketAIMetaFromDOM();
-  __tempSoalAIMeta.subElemen = document.getElementById("ai-sub-elemen")?.value || "";
-  __tempSoalAIMeta.kompetensi = "";
+  __tempSoalAIMeta.elemen = selectAll ? [...(window.__aiListCache?.elemenList || [])] : [];
+  __tempSoalAIMeta.subElemen = [];
+  __tempSoalAIMeta.kompetensi = [];
   syncTopikAIUntukKurikulum();
 }
-function onAIChangeKompetensi() {
+
+function toggleAISubElemen(idx) {
   savePaketAIMetaFromDOM();
-  __tempSoalAIMeta.kompetensi = document.getElementById("ai-kompetensi")?.value || "";
+  const val = window.__aiListCache?.subElemenList?.[idx];
+  if (!val) return;
+  toggleArrayItem(__tempSoalAIMeta.subElemen, val);
+  __tempSoalAIMeta.kompetensi = [];
   syncTopikAIUntukKurikulum();
 }
-function onAIChangeLevel() {
+function selectAllAISubElemen(selectAll) {
   savePaketAIMetaFromDOM();
-  __tempSoalAIMeta.level = document.getElementById("ai-level")?.value || "";
-  __tempSoalAIMeta.proses = "";
+  __tempSoalAIMeta.subElemen = selectAll ? [...(window.__aiListCache?.subElemenList || [])] : [];
+  __tempSoalAIMeta.kompetensi = [];
   syncTopikAIUntukKurikulum();
 }
-function onAIChangeProses() {
+
+function toggleAIKompetensi(idx) {
   savePaketAIMetaFromDOM();
-  __tempSoalAIMeta.proses = document.getElementById("ai-proses")?.value || "";
+  const val = window.__aiListCache?.kompetensiList?.[idx];
+  if (!val) return;
+  toggleArrayItem(__tempSoalAIMeta.kompetensi, val);
   syncTopikAIUntukKurikulum();
+}
+function selectAllAIKompetensi(selectAll) {
+  savePaketAIMetaFromDOM();
+  __tempSoalAIMeta.kompetensi = selectAll ? [...(window.__aiListCache?.kompetensiList || [])] : [];
+  syncTopikAIUntukKurikulum();
+}
+
+function toggleAILevel(idx) {
+  savePaketAIMetaFromDOM();
+  const val = window.__aiListCache?.levelList?.[idx];
+  if (!val) return;
+  toggleArrayItem(__tempSoalAIMeta.level, val);
+  __tempSoalAIMeta.proses = [];
+  syncTopikAIUntukKurikulum();
+}
+function selectAllAILevel(selectAll) {
+  savePaketAIMetaFromDOM();
+  __tempSoalAIMeta.level = selectAll ? [...(window.__aiListCache?.levelList || [])] : [];
+  __tempSoalAIMeta.proses = [];
+  syncTopikAIUntukKurikulum();
+}
+
+function toggleAIProses(idx) {
+  savePaketAIMetaFromDOM();
+  const val = window.__aiListCache?.prosesList?.[idx];
+  if (!val) return;
+  toggleArrayItem(__tempSoalAIMeta.proses, val);
+  syncTopikAIUntukKurikulum();
+}
+function selectAllAIProses(selectAll) {
+  savePaketAIMetaFromDOM();
+  __tempSoalAIMeta.proses = selectAll ? [...(window.__aiListCache?.prosesList || [])] : [];
+  syncTopikAIUntukKurikulum();
+}
+
+/* ---------- HANDLER KONSULTASI / TANYA JAWAB AI ---------- */
+async function kirimKonsultasiAI() {
+  const apiKey = getGeminiKey();
+  if (!apiKey) { showToast("API Key Gemini belum diset.", "error"); return; }
+
+  savePaketAIMetaFromDOM();
+  const inputEl = document.getElementById("ai-chat-input");
+  const pesan = inputEl?.value.trim();
+  if (!pesan) return;
+
+  const btn = document.getElementById("ai-chat-btn");
+  if (btn) { btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`; }
+
+  __tempSoalAIMeta.chatHistory.push({ role: "user", text: pesan });
+  renderPaketModal();
+
+  const m = __tempSoalAIMeta;
+  const konteksMateri = `
+Data Konteks Kuis Guru saat ini:
+- Mapel: ${m.mapel || "-"} | Kelas: ${m.kelas || "-"} | Jenjang: ${m.jenjang || "-"}
+- Elemen terpilih: ${m.elemen.join(", ") || "-"}
+- Sub-elemen terpilih: ${m.subElemen.join(", ") || "-"}
+- Indikator/Kompetensi terpilih: ${m.kompetensi.join("; ") || "-"}
+- Level Kognitif: ${m.level.join(", ") || "Campuran"}
+- Proses Berpikir: ${m.proses.join(", ") || "-"}
+- Rincian/Keterangan soal saat ini: ${m.keterangan || "-"}`;
+
+  const systemPrompt = `Anda adalah konsultan ahli penyusunan instrumen asesmen & kurikulum Indonesia. Bantu guru merancang kisi-kisi, mendiskusikan variasi stimulus soal, atau memperjelas spesifikasi soal berdasarkan konteks materi yang dicentang guru. Jawab ringkas, terstruktur, praktis dalam bahasa Indonesia agar mudah dijadikan panduan generate soal.\n${konteksMateri}`;
+
+  const contents = m.chatHistory.map(h => ({
+    role: h.role === "user" ? "user" : "model",
+    parts: [{ text: h.text }]
+  }));
+
+  try {
+    const res = await fetchGeminiChat(contents, systemPrompt, apiKey);
+    const balasan = extractGeminiText(res) || "Maaf, tidak ada respons dari AI.";
+    __tempSoalAIMeta.chatHistory.push({ role: "model", text: balasan });
+  } catch (err) {
+    __tempSoalAIMeta.chatHistory.push({ role: "model", text: "Gagal terhubung ke AI: " + err.message });
+  }
+  renderPaketModal();
+}
+
+function salinSaranKeKeterangan(chatIdx) {
+  savePaketAIMetaFromDOM();
+  const msg = __tempSoalAIMeta.chatHistory[chatIdx];
+  if (!msg) return;
+  const lama = __tempSoalAIMeta.keterangan.trim();
+  __tempSoalAIMeta.keterangan = lama ? `${lama}\n\n${msg.text}` : msg.text;
+  showToast("✓ Saran AI ditambahkan ke kotak Rincian Soal.", "success");
+  renderPaketModal();
 }
 
 function renderHasilAIPreview() {
@@ -1601,7 +1814,13 @@ function renderSoalModal() {
 }
 
 function syncTopikSoalUntukKurikulum() {
-  const formatted = formatTopikKurikulum(__tempSoal);
+  const formatted = formatTopikKurikulum({
+    elemen: __tempSoal.elemen ? [__tempSoal.elemen] : [],
+    subElemen: __tempSoal.subElemen ? [__tempSoal.subElemen] : [],
+    kompetensi: __tempSoal.kompetensi ? [__tempSoal.kompetensi] : [],
+    level: __tempSoal.level ? [__tempSoal.level] : [],
+    proses: __tempSoal.proses ? [__tempSoal.proses] : []
+  });
   if (formatted) __tempSoal.topik = formatted;
   if (__tempSoal.jenjang && !__tempSoal.mapel_kode) __tempSoal.mapel_kode = "Matematika";
   renderSoalModal();
@@ -2434,30 +2653,35 @@ async function jalankanGenerateAI() {
   if (out) out.classList.add("hidden");
   if (loaderText) loaderText.textContent = `Menghubungi Gemini... (${total} soal)`;
 
-  // Susun konteks kurikulum jika dipilih dari MASTER_MATERI_TKA.js
+  // Susun konteks kurikulum dari pilihan multi-ceklis + keterangan rincian guru
+  const m = __tempSoalAIMeta;
+  const rincianKomp = m.kompetensi.length
+    ? m.kompetensi.map((k, idx) => `${idx + 1}. ${k}`).join("\n")
+    : topik;
+
   let konteksKurikulum = "";
-  if (__tempSoalAIMeta.jenjang || __tempSoalAIMeta.elemen || __tempSoalAIMeta.subElemen) {
-    const master = getMasterMateri();
-    let rincianKomp = __tempSoalAIMeta.kompetensi;
-    if (rincianKomp === "__SEMUA__" && __tempSoalAIMeta.jenjang && __tempSoalAIMeta.elemen && __tempSoalAIMeta.subElemen) {
-      const listKomp = master[__tempSoalAIMeta.jenjang]?.elemen?.[__tempSoalAIMeta.elemen]?.[__tempSoalAIMeta.subElemen] || [];
-      rincianKomp = listKomp.join("; ");
-    }
+  if (m.jenjang || m.elemen.length || m.subElemen.length || m.kompetensi.length) {
     konteksKurikulum = `
-ACUAN KURIKULUM RESMI (TKA):
-- Jenjang: ${__tempSoalAIMeta.jenjang || "-"}
-- Elemen: ${__tempSoalAIMeta.elemen || "-"}
-- Sub-elemen: ${__tempSoalAIMeta.subElemen || "-"}
-- Rincian Cakupan Kompetensi: ${rincianKomp || topik}
-- Level Kognitif: ${__tempSoalAIMeta.level || "Campuran Level 1 (Pengetahuan & Pemahaman), Level 2 (Aplikasi), dan Level 3 (Penalaran)"}
-- Proses Berpikir: ${__tempSoalAIMeta.proses || "Sesuai level kognitif terkait"}
-Pastikan seluruh soal menguji kompetensi di atas menggunakan konteks keseharian yang relevan bagi siswa.`;
+ACUAN KURIKULUM RESMI (TKA) — MULTI-ELEMEN & MULTI-INDIKATOR:
+- Jenjang: ${m.jenjang || "-"}
+- Elemen Terpilih: ${m.elemen.join(", ") || "-"}
+- Sub-elemen Terpilih: ${m.subElemen.join(", ") || "-"}
+- Daftar Rincian Kompetensi / Indikator yang WAJIB terwakili secara proporsional:
+${rincianKomp}
+- Level Kognitif: ${m.level.length ? m.level.join(", ") : "Campuran Level 1 (Pengetahuan & Pemahaman), Level 2 (Aplikasi), dan Level 3 (Penalaran)"}
+- Proses Berpikir: ${m.proses.length ? m.proses.join(", ") : "Sesuai level kognitif terkait"}
+
+PENTING: Sebar seluruh jumlah soal secara merata mencakup semua indikator di atas, dan isi properti "topik" pada setiap objek JSON soal dengan nama indikator spesifik yang diuji oleh soal tersebut.`;
   }
+
+  const keteranganTambahan = m.keterangan.trim()
+    ? `\nRINCIAN KHUSUS & ARAHAN GURU (WAJIB DIIKUTI):\n${m.keterangan.trim()}\n`
+    : "";
 
   const systemPrompt = "Anda asisten pembuatan soal asesmen pendidikan Indonesia sesuai standar kurikulum nasional. WAJIB balas dengan JSON ARRAY saja. Jangan pakai markdown, jangan pakai penjelasan tambahan.";
   const userPrompt = `Buat soal mata pelajaran "${mapel}" kelas "${kelas}" topik "${topik}".
 ${konteksKurikulum}
-
+${keteranganTambahan}
 Jumlah soal:
 - PG: ${numPG}
 - PGK: ${numPGK}
@@ -2470,6 +2694,7 @@ Balas HANYA array JSON. Contoh PERSIS:
 [
   {
     "jenis": "PG",
+    "topik": "Indikator spesifik yang diuji",
     "pertanyaan": "Ibu kota Indonesia adalah?",
     "pilihan": {"A": "Jakarta", "B": "Bandung", "C": "Surabaya", "D": "Medan"},
     "jawaban": {"kunci": "A"},
@@ -2477,6 +2702,7 @@ Balas HANYA array JSON. Contoh PERSIS:
   },
   {
     "jenis": "PGK",
+    "topik": "Indikator spesifik yang diuji",
     "pertanyaan": "Hewan herbivora adalah?",
     "pilihan": {"A": "Sapi", "B": "Kucing", "C": "Kambing", "D": "Singa"},
     "jawaban": {"kunci": ["A", "C"]},
@@ -2484,6 +2710,7 @@ Balas HANYA array JSON. Contoh PERSIS:
   },
   {
     "jenis": "MENJODOHKAN",
+    "topik": "Indikator spesifik yang diuji",
     "pertanyaan": "Jodohkan hewan dengan makanannya!",
     "pilihan": {"kiri": ["Sapi", "Ayam", "Kucing"], "kanan": ["Rumput", "Biji", "Ikan"]},
     "jawaban": {"pasangan": [[0,0],[1,1],[2,2]]},
@@ -2491,6 +2718,7 @@ Balas HANYA array JSON. Contoh PERSIS:
   },
   {
     "jenis": "ISIAN",
+    "topik": "Indikator spesifik yang diuji",
     "pertanyaan": "Hewan pemakan tumbuhan disebut?",
     "pilihan": null,
     "jawaban": {"kunci": ["herbivora"]},
@@ -2498,6 +2726,7 @@ Balas HANYA array JSON. Contoh PERSIS:
   },
   {
     "jenis": "URAIAN",
+    "topik": "Indikator spesifik yang diuji",
     "pertanyaan": "Jelaskan pengertian ekosistem!",
     "pilihan": null,
     "jawaban": {"kunci": "Ekosistem adalah hubungan timbal balik antara makhluk hidup dengan lingkungannya."},
@@ -2506,7 +2735,7 @@ Balas HANYA array JSON. Contoh PERSIS:
 ]
 
 ATURAN WAJIB:
-1. Setiap soal punya: "jenis", "pertanyaan", "jawaban".
+1. Setiap soal punya: "jenis", "topik", "pertanyaan", "jawaban".
 2. PG & PGK: "pilihan" WAJIB object dengan key "A","B","C","D".
 3. PG: "jawaban.kunci" = 1 huruf.
 4. PGK: "jawaban.kunci" = ARRAY minimal 2 huruf.
@@ -3705,7 +3934,7 @@ ${html}
    BAGIAN 7/7 — BOOT LOG, SAFETY CHECK, PENUTUP
    ========================================================= */
 
-console.log("[EduSmart] buat_kuis.html v5.1 (Integrasi MASTER_MATERI_TKA) loaded");
+console.log("[EduSmart] buat_kuis.html v5.2 (Multi-Ceklis Kurikulum + Konsultasi AI) loaded");
 
 setTimeout(() => {
   const cekFungsi = [
@@ -3718,7 +3947,8 @@ setTimeout(() => {
     "downloadPaketPDF", "renderPDFSettingModal", "syncPDFSettingFromForm",
     "setPDFMode", "setPDFDensity", "buildExamPaperHTMLForPDF",
     "openPDFInNewTab", "printPDFDirect",
-    "shuffleKananOrder", "seededShuffle", "hashStringToInt"
+    "shuffleKananOrder", "seededShuffle", "hashStringToInt",
+    "kirimKonsultasiAI", "salinSaranKeKeterangan"
   ];
   const missing = cekFungsi.filter(fn => typeof window[fn] !== "function");
   if (missing.length) {
