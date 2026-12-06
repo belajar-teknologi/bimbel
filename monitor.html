@@ -16,7 +16,6 @@
   .fade-in { animation: fadeIn .3s ease; }
   @keyframes fadeIn { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: translateY(0);} }
   
-  /* Badge status warna */
   .badge-tuntas { background: #d1fae5; color: #065f46; border: 1px solid #34d399; }
   .badge-remidi { background: #fee2e2; color: #991b1b; border: 1px solid #f87171; }
   .badge-pdf { background: #fce7f3; color: #9d174d; border: 1px solid #f472b6; }
@@ -53,7 +52,7 @@
       <button onclick="loadData()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-2 px-3 rounded-lg transition" title="Refresh Data">
         <i class="fa-solid fa-rotate"></i> Refresh
       </button>
-      <a href="./index.html" class="bg-red-500 hover:bg-red-600 text-white text-xs py-2 px-3 rounded-lg transition" title="Kembali ke Dashboard">
+      <a href="./login.html" class="bg-red-500 hover:bg-red-600 text-white text-xs font-bold py-2 px-3 rounded-lg transition" title="Kembali ke Dashboard">
         <i class="fa-solid fa-arrow-left"></i> Kembali
       </a>
     </div>
@@ -96,26 +95,40 @@
 
   <!-- Tabel Data -->
   <div class="bg-white rounded-2xl border shadow-sm overflow-hidden">
-    <div class="p-4 border-b bg-slate-50 flex justify-between items-center">
+    <div class="p-4 border-b bg-slate-50 flex flex-wrap justify-between items-center gap-3">
       <h3 class="font-bold text-sm flex items-center gap-2">
         <i class="fa-solid fa-file-invoice text-indigo-600"></i> Semua Hasil Ujian
       </h3>
+      <div class="flex flex-wrap items-center gap-2">
+        <input type="text" id="filter-search" oninput="renderFilteredTable()" placeholder="Cari nama siswa / judul kuis..." class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:border-indigo-500">
+        <select id="filter-jenis" onchange="renderFilteredTable()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:border-indigo-500">
+          <option value="ALL">Semua Jenis Kuis</option>
+          <option value="Reguler">Reguler</option>
+          <option value="Kuis PDF">Kuis PDF</option>
+        </select>
+        <select id="filter-status" onchange="renderFilteredTable()" class="text-xs border border-slate-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:border-indigo-500">
+          <option value="ALL">Semua Status</option>
+          <option value="TUNTAS">Tuntas (≥ 75)</option>
+          <option value="REMIDI">Remidi (&lt; 75)</option>
+        </select>
+      </div>
     </div>
     
     <div class="overflow-x-auto">
       <table class="w-full text-xs text-left border-collapse">
         <thead class="bg-white border-b text-slate-600 font-bold">
           <tr>
-            <th class="p-4 w-16 text-center">No</th>
+            <th class="p-4 w-14 text-center">No</th>
             <th class="p-4">Nama Siswa</th>
-            <th class="p-4 w-40 text-center">Jenis Kuis</th>
-            <th class="p-4 w-32 text-center">Nilai</th>
+            <th class="p-4">Judul Kuis / Paket Soal</th>
+            <th class="p-4 w-36 text-center">Jenis Kuis</th>
+            <th class="p-4 w-28 text-center">Nilai</th>
             <th class="p-4 w-32 text-center">Keterangan</th>
           </tr>
         </thead>
         <tbody id="table-body" class="divide-y divide-slate-100">
           <tr>
-            <td colspan="5" class="p-10 text-center text-slate-400">
+            <td colspan="6" class="p-10 text-center text-slate-400">
               <i class="fa-solid fa-spinner fa-spin text-2xl mb-2"></i><br>Memuat data dari Supabase...
             </td>
           </tr>
@@ -130,12 +143,19 @@
   // ================= KONFIGURASI SUPABASE =================
   const SUPABASE_URL = 'https://fjedugqoeupieqxfcprw.supabase.co';
   const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqZWR1Z3FvZXVwaWVxeGZjcHJ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NDgwNTcsImV4cCI6MjEwOTAyNDA1N30.R59XI8nSssSc4-sk5YZtdqGw168OrZHH6ZL6SgF2wSw';
-  const KKM = 75; // Batas Nilai KKM
+  const KKM = 75;
 
-  // Inisialisasi Supabase
   const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let ALL_DATA = [];
 
-  // ================= UTILITAS UI =================
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   function showLoading(on) {
     const el = document.getElementById('loading-overlay');
     if (on) {
@@ -157,135 +177,171 @@
     setTimeout(() => t.remove(), 3500);
   }
 
-  // ================= FUNGSI UTAMA =================
   async function loadData() {
     showLoading(true);
     const tbody = document.getElementById('table-body');
     
     try {
-      // 1. Ambil data hasil ujian reguler
+      // Cek sesi login agar RLS Supabase (jika aktif untuk authenticated) mengenali user dari login.html
+      const { data: sessionData } = await supabaseClient.auth.getSession();
+      if (!sessionData?.session) {
+        showToast("Sesi login tidak ditemukan. Menampilkan data publik...", "info");
+      }
+
+      // 1. Ambil data hasil ujian reguler + nama paket soal
       const { data: hasilReguler, error: errReguler } = await supabaseClient
         .from('hasil_ujian')
-        .select('*');
+        .select('id, paket_id, siswa_id, nilai, total_skor, skor_maks, waktu_selesai, created_at, paket_soal(nama)');
 
       if (errReguler) throw errReguler;
 
-      // 2. Ambil data hasil kuis PDF (menggunakan try-catch terpisah agar jika tabel belum ada, tidak error total)
+      // 2. Ambil data hasil kuis PDF + judul kuis PDF
       let hasilPdf = [];
       try {
         const { data: dataPdf, error: errPdf } = await supabaseClient
           .from('pdf_quiz_attempts')
-          .select('*');
+          .select('id, quiz_id, student_id, score, max_score, submitted_at, pdf_quizzes(title)');
         if (!errPdf && dataPdf) hasilPdf = dataPdf;
       } catch (e) {
-        console.warn("Tabel pdf_quiz_attempts belum ada atau error, lanjut ambil data reguler saja.", e);
+        console.warn("Gagal memuat pdf_quiz_attempts:", e);
       }
 
-      // 3. Ambil data profil siswa untuk mendapatkan nama
+      // 3. Ambil data profil siswa (nama & kelas)
       const { data: profilesData, error: profileError } = await supabaseClient
         .from('profiles')
-        .select('id, full_name, email');
+        .select('id, full_name, email, kelas');
 
       if (profileError) throw profileError;
 
-      // Buat map ID -> Nama untuk pencarian cepat
       const mapSiswa = {};
       (profilesData || []).forEach(p => {
-        mapSiswa[p.id] = p.full_name || p.email || 'Siswa Tanpa Nama';
+        mapSiswa[p.id] = {
+          nama: p.full_name || p.email || 'Siswa Tanpa Nama',
+          kelas: p.kelas && p.kelas !== '-' ? p.kelas : ''
+        };
       });
 
       // 4. Gabungkan semua data (Reguler + PDF)
       let semuaData = [];
 
-      // Format data reguler
       (hasilReguler || []).forEach(r => {
+        const siswaInfo = mapSiswa[r.siswa_id];
         semuaData.push({
           siswa_id: r.siswa_id,
+          nama_siswa: siswaInfo ? siswaInfo.nama : `Siswa (${String(r.siswa_id || '?').substring(0, 5)}...)`,
+          kelas: siswaInfo?.kelas || '',
+          judul_kuis: r.paket_soal?.nama || `Paket Soal #${r.paket_id || '-'}`,
           nilai: Number(r.nilai) || 0,
           jenis: 'Reguler',
-          tanggal: r.created_at || r.waktu_selesai || new Date().toISOString()
+          tanggal: r.waktu_selesai || r.created_at || ''
         });
       });
 
-      // Format data PDF (Asumsi nama kolom di tabel pdf_quiz_attempts adalah siswa_id, score/nilai, created_at)
       (hasilPdf || []).forEach(p => {
-        // Kita coba deteksi nama kolom yang umum digunakan di tabel PDF
-        const nilaiPdf = Number(p.score || p.nilai || p.grade || 0);
-        const siswaIdPdf = p.siswa_id || p.student_id || p.user_id;
-        
+        const siswaInfo = mapSiswa[p.student_id];
+        const rawScore = Number(p.score) || 0;
+        const maxScore = Number(p.max_score) || 0;
+        // Konversi nilai Kuis PDF ke skala 0-100 berdasarkan score / max_score
+        const nilaiSkala100 = maxScore > 0 ? (rawScore / maxScore) * 100 : rawScore;
+
         semuaData.push({
-          siswa_id: siswaIdPdf,
-          nilai: nilaiPdf,
+          siswa_id: p.student_id,
+          nama_siswa: siswaInfo ? siswaInfo.nama : `Siswa (${String(p.student_id || '?').substring(0, 5)}...)`,
+          kelas: siswaInfo?.kelas || '',
+          judul_kuis: p.pdf_quizzes?.title || 'Kuis PDF',
+          nilai: nilaiSkala100,
           jenis: 'Kuis PDF',
-          tanggal: p.created_at || p.submitted_at || new Date().toISOString()
+          tanggal: p.submitted_at || ''
         });
       });
 
       // Urutkan berdasarkan nilai tertinggi
       semuaData.sort((a, b) => b.nilai - a.nilai);
+      ALL_DATA = semuaData;
 
-      // 5. Hitung Statistik & Render
-      let totalTuntas = 0;
-      let totalRemidi = 0;
-
-      if (semuaData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-10 text-center text-slate-400">Belum ada data hasil ujian (Reguler maupun PDF).</td></tr>`;
-        document.getElementById('stat-total').innerText = "0";
-        document.getElementById('stat-tuntas').innerText = "0";
-        document.getElementById('stat-remidi').innerText = "0";
-        return;
-      }
-
-      tbody.innerHTML = semuaData.map((row, index) => {
-        const namaSiswa = mapSiswa[row.siswa_id] || `Siswa (${row.siswa_id ? String(row.siswa_id).substring(0, 5) : '?'}...)`;
-        const nilai = row.nilai;
-        
-        // Logika Keterangan (KKM 75)
-        const isTuntas = nilai >= KKM;
-        if (isTuntas) totalTuntas++;
-        else totalRemidi++;
-
-        const badgeClass = isTuntas ? 'badge-tuntas' : 'badge-remidi';
-        const badgeText = isTuntas ? '✓ TUNTAS' : '✗ REMIDI';
-        
-        const jenisBadge = row.jenis === 'Kuis PDF' 
-          ? '<span class="badge-pdf text-[10px] font-bold px-2 py-1 rounded-md"><i class="fa-solid fa-file-pdf"></i> Kuis PDF</span>'
-          : '<span class="bg-indigo-100 text-indigo-700 border border-indigo-300 text-[10px] font-bold px-2 py-1 rounded-md"><i class="fa-solid fa-file-pen"></i> Reguler</span>';
-
-        return `
-          <tr class="hover:bg-slate-50 transition">
-            <td class="p-4 text-center font-mono text-slate-400">${index + 1}</td>
-            <td class="p-4 font-semibold text-slate-800">${namaSiswa}</td>
-            <td class="p-4 text-center">${jenisBadge}</td>
-            <td class="p-4 text-center font-black text-sm ${isTuntas ? 'text-emerald-700' : 'text-amber-700'}">
-              ${nilai.toFixed(1)}
-            </td>
-            <td class="p-4 text-center">
-              <span class="${badgeClass} text-[10px] font-bold px-3 py-1 rounded-full whitespace-nowrap">${badgeText}</span>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      // Update Kartu Statistik
-      document.getElementById('stat-total').innerText = semuaData.length;
-      document.getElementById('stat-tuntas').innerText = totalTuntas;
-      document.getElementById('stat-remidi').innerText = totalRemidi;
-
+      renderFilteredTable();
       showToast(`Berhasil memuat ${semuaData.length} data ujian.`, "success");
 
     } catch (err) {
       console.error(err);
-      tbody.innerHTML = `<tr><td colspan="5" class="p-10 text-center text-red-500 font-bold">Gagal memuat data: ${err.message}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="p-10 text-center text-red-500 font-bold">Gagal memuat data: ${escapeHtml(err.message)}</td></tr>`;
       showToast("Gagal mengambil data dari Supabase.", "error");
     } finally {
       showLoading(false);
     }
   }
 
-  // Jalankan saat halaman dimuat
-  document.addEventListener("DOMContentLoaded", loadData);
+  function renderFilteredTable() {
+    const tbody = document.getElementById('table-body');
+    const keyword = (document.getElementById('filter-search')?.value || '').toLowerCase().trim();
+    const filterJenis = document.getElementById('filter-jenis')?.value || 'ALL';
+    const filterStatus = document.getElementById('filter-status')?.value || 'ALL';
 
+    const filtered = ALL_DATA.filter(row => {
+      const isTuntas = row.nilai >= KKM;
+      if (filterJenis !== 'ALL' && row.jenis !== filterJenis) return false;
+      if (filterStatus === 'TUNTAS' && !isTuntas) return false;
+      if (filterStatus === 'REMIDI' && isTuntas) return false;
+      if (keyword) {
+        const matchNama = row.nama_siswa.toLowerCase().includes(keyword);
+        const matchJudul = row.judul_kuis.toLowerCase().includes(keyword);
+        const matchKelas = row.kelas.toLowerCase().includes(keyword);
+        if (!matchNama && !matchJudul && !matchKelas) return false;
+      }
+      return true;
+    });
+
+    let totalTuntas = 0;
+    let totalRemidi = 0;
+    filtered.forEach(r => {
+      if (r.nilai >= KKM) totalTuntas++;
+      else totalRemidi++;
+    });
+
+    document.getElementById('stat-total').innerText = filtered.length;
+    document.getElementById('stat-tuntas').innerText = totalTuntas;
+    document.getElementById('stat-remidi').innerText = totalRemidi;
+
+    if (filtered.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" class="p-10 text-center text-slate-400">Tidak ada data hasil ujian yang sesuai.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((row, index) => {
+      const isTuntas = row.nilai >= KKM;
+      const badgeClass = isTuntas ? 'badge-tuntas' : 'badge-remidi';
+      const badgeText = isTuntas ? '✓ TUNTAS' : '✗ REMIDI';
+      
+      const jenisBadge = row.jenis === 'Kuis PDF' 
+        ? '<span class="badge-pdf text-[10px] font-bold px-2 py-1 rounded-md"><i class="fa-solid fa-file-pdf"></i> Kuis PDF</span>'
+        : '<span class="bg-indigo-100 text-indigo-700 border border-indigo-300 text-[10px] font-bold px-2 py-1 rounded-md"><i class="fa-solid fa-file-pen"></i> Reguler</span>';
+
+      const tglTampil = row.tanggal ? new Date(row.tanggal).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+
+      return `
+        <tr class="hover:bg-slate-50 transition">
+          <td class="p-4 text-center font-mono text-slate-400">${index + 1}</td>
+          <td class="p-4">
+            <div class="font-semibold text-slate-800">${escapeHtml(row.nama_siswa)}</div>
+            ${row.kelas ? `<div class="text-[11px] text-slate-400">Kelas: ${escapeHtml(row.kelas)}</div>` : ''}
+          </td>
+          <td class="p-4">
+            <div class="font-medium text-slate-700">${escapeHtml(row.judul_kuis)}</div>
+            ${tglTampil ? `<div class="text-[11px] text-slate-400">${tglTampil}</div>` : ''}
+          </td>
+          <td class="p-4 text-center">${jenisBadge}</td>
+          <td class="p-4 text-center font-black text-sm ${isTuntas ? 'text-emerald-700' : 'text-amber-700'}">
+            ${row.nilai.toFixed(1)}
+          </td>
+          <td class="p-4 text-center">
+            <span class="${badgeClass} text-[10px] font-bold px-3 py-1 rounded-full whitespace-nowrap">${badgeText}</span>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  document.addEventListener("DOMContentLoaded", loadData);
 </script>
 </body>
 </html>
