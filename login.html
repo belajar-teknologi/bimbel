@@ -264,13 +264,35 @@
     color: var(--text-muted);
   }
   .input-icon-wrapper { position: relative; }
-  .input-icon-wrapper i {
+  .input-icon-wrapper > i {
     position: absolute;
     left: 16px;
     top: 50%;
     transform: translateY(-50%);
     color: var(--text-muted);
     font-size: 0.9rem;
+  }
+  .toggle-password {
+    position: absolute;
+    right: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.15s ease;
+  }
+  .toggle-password:hover {
+    color: var(--accent-color);
+  }
+  .input-icon-wrapper input#loginPassword {
+    padding-right: 44px;
   }
   .input-icon-wrapper input,
   .form-group select {
@@ -1231,6 +1253,9 @@
           <div class="input-icon-wrapper">
             <i class="fas fa-lock"></i>
             <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password">
+            <button type="button" class="toggle-password" onclick="togglePasswordVisibility()" title="Tampilkan / Sembunyikan Password">
+              <i class="fas fa-eye" id="togglePasswordIcon"></i>
+            </button>
           </div>
         </div>
         <button type="submit" class="btn-submit" id="loginSubmitBtn">
@@ -1681,7 +1706,7 @@
 
           <div class="panel-box">
             <div class="panel-title">
-              <span><i class="fas fa-money-check-dollar"></i> Verifikasi Pembayaran Siswa (Rp 150.000)</span>
+              <span><i class="fas fa-money-check-dollar"></i> Input Pembayaran Siswa</span>
               <button class="lms-action sm" onclick="loadAdminPembayaran()"><i class="fas fa-sync"></i> Refresh</button>
             </div>
 
@@ -3007,6 +3032,22 @@ async function loadUserProfile(userId) {
   } catch (e) {
     showToast('Gagal memuat profil: ' + e.message);
     showLoginView();
+  }
+}
+
+function togglePasswordVisibility() {
+  const input = document.getElementById('loginPassword');
+  const icon = document.getElementById('togglePasswordIcon');
+  if (!input || !icon) return;
+
+  if (input.type === 'password') {
+    input.type = 'text';
+    icon.classList.remove('fa-eye');
+    icon.classList.add('fa-eye-slash');
+  } else {
+    input.type = 'password';
+    icon.classList.remove('fa-eye-slash');
+    icon.classList.add('fa-eye');
   }
 }
 
@@ -7165,8 +7206,29 @@ document.addEventListener('click', function(e) {
 // ============================================================
 // MODUL PEMBAYARAN BIMBEL (RP 150.000)
 // ============================================================
-const BIAYA_BIMBEL_DEFAULT = 150000;
+const BIAYA_BIMBEL_CASH = 150000;
+const BIAYA_BIMBEL_CICIL = 200000;
 let ADMIN_PAY_CACHE = [];
+
+// Helper menentukan target & status berdasarkan nominal & status di database
+function hitungStatusPembayaran(nominal, dbStatus) {
+  const terbayar = Number(nominal || 0);
+  if (terbayar <= 0) {
+    return { target: BIAYA_BIMBEL_CASH, status: 'belum_lunas', sisa: BIAYA_BIMBEL_CASH, isCash: true };
+  }
+  // Lunas jika status di DB sudah 'lunas' (misal bayar cash 150rb) ATAU total sudah >= 200rb
+  if (dbStatus === 'lunas' || terbayar >= BIAYA_BIMBEL_CICIL) {
+    const target = terbayar >= BIAYA_BIMBEL_CICIL ? BIAYA_BIMBEL_CICIL : BIAYA_BIMBEL_CASH;
+    return { target, status: 'lunas', sisa: 0, isCash: target === BIAYA_BIMBEL_CASH };
+  }
+  // Jika sudah bayar > 0 tapi belum lunas, berarti masuk skema cicilan (target 200.000)
+  return {
+    target: BIAYA_BIMBEL_CICIL,
+    status: 'cicilan',
+    sisa: Math.max(0, BIAYA_BIMBEL_CICIL - terbayar),
+    isCash: false
+  };
+}
 
 function formatRupiah(angka) {
   return 'Rp ' + Number(angka || 0).toLocaleString('id-ID');
@@ -7190,6 +7252,7 @@ function getCurrentYearMonth() {
 }
 
 // --- ADMIN: LOAD & CENTANG PEMBAYARAN ---
+// --- ADMIN: LOAD & INPUT NOMINAL PEMBAYARAN (CASH 150RB / CICIL 200RB) ---
 async function loadAdminPembayaran() {
   const monthInput = document.getElementById('adminPayMonth');
   if (monthInput && !monthInput.value) {
@@ -7222,6 +7285,9 @@ async function loadAdminPembayaran() {
 
     ADMIN_PAY_CACHE = (siswaRes.data || []).map(s => {
       const p = payMap.get(s.id);
+      const terbayar = Number(p?.nominal || 0);
+      const info = hitungStatusPembayaran(terbayar, p?.status);
+
       return {
         student_id: s.id,
         full_name: s.full_name || s.email || '-',
@@ -7229,8 +7295,11 @@ async function loadAdminPembayaran() {
         kelas: s.kelas || '-',
         nip_nisn: s.nip_nisn || '-',
         bulan,
-        nominal: p?.nominal ?? BIAYA_BIMBEL_DEFAULT,
-        status: p?.status || 'belum_lunas',
+        nominal: terbayar,
+        target: info.target,
+        sisa: info.sisa,
+        status: info.status,
+        isCash: info.isCash,
         no_kwitansi: p?.no_kwitansi || '-',
         tanggal_bayar: p?.tanggal_bayar || null
       };
@@ -7253,7 +7322,7 @@ function renderAdminPembayaranTable() {
   // Update KPI Ringkasan
   const totalLunas = ADMIN_PAY_CACHE.filter(x => x.status === 'lunas');
   const totalBelum = ADMIN_PAY_CACHE.filter(x => x.status !== 'lunas');
-  const sumNominal = totalLunas.reduce((acc, cur) => acc + Number(cur.nominal || 0), 0);
+  const sumNominal = ADMIN_PAY_CACHE.reduce((acc, cur) => acc + Number(cur.nominal || 0), 0);
 
   const elLunas = document.getElementById('payStatLunasCount');
   const elBelum = document.getElementById('payStatBelumCount');
@@ -7275,26 +7344,52 @@ function renderAdminPembayaranTable() {
 
   tbody.innerHTML = filtered.map(row => {
     const isLunas = row.status === 'lunas';
+    const isCicilan = row.status === 'cicilan';
+
+    let statusBadge = '<span class="lms-status danger"><i class="fas fa-times-circle"></i> Belum Bayar</span>';
+    if (isLunas) {
+      statusBadge = `<span class="lms-status"><i class="fas fa-check-circle"></i> Lunas (${row.isCash ? 'Cash' : 'Cicil'})</span>`;
+    } else if (isCicilan) {
+      statusBadge = '<span class="lms-status warn"><i class="fas fa-coins"></i> Cicilan (Target 200rb)</span>';
+    }
+
     return `
       <tr>
-        <td style="text-align:center; vertical-align:middle;">
-          <input type="checkbox"
-            ${isLunas ? 'checked' : ''}
-            onchange="adminTogglePembayaran('${row.student_id}', '${escapeHtml(row.bulan)}', this.checked)"
-            style="width:20px; height:20px; cursor:pointer; accent-color:var(--success);">
-        </td>
         <td>
           <strong>${escapeHtml(row.full_name)}</strong>
           <div class="lms-muted" style="font-size:0.75rem;">Kelas: ${escapeHtml(row.kelas)} • NISN: ${escapeHtml(row.nip_nisn)}</div>
         </td>
-        <td><strong>${formatRupiah(row.nominal)}</strong></td>
         <td>
-          ${isLunas
-            ? '<span class="lms-status"><i class="fas fa-check-circle"></i> Lunas</span>'
-            : '<span class="lms-status warn"><i class="fas fa-clock"></i> Belum Lunas</span>'}
+          <strong style="color: ${isLunas ? 'var(--success)' : 'var(--text-main)'};">${formatRupiah(row.nominal)}</strong>
+          <div class="lms-muted" style="font-size:0.75rem;">
+            ${isLunas
+              ? `Tarif ${row.isCash ? 'Cash Rp 150.000' : 'Cicilan Rp 200.000'} terpenuhi`
+              : row.nominal === 0
+                ? 'Cash: Rp 150.000 • Cicil: Rp 200.000'
+                : `Target Rp 200.000 • Sisa: <b style="color:var(--danger);">${formatRupiah(row.sisa)}</b>`}
+          </div>
         </td>
         <td>
-          ${isLunas
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <input type="number"
+              id="payInput-${row.student_id}"
+              min="1"
+              step="1000"
+              placeholder="${row.nominal === 0 ? '150000 (Cash) / Cicil' : 'Sisa: ' + row.sisa}"
+              style="width:155px; padding:8px 10px; border-radius:12px; border:1.5px solid var(--line); background:var(--bg-main-soft); font:inherit; font-size:0.85rem;">
+            <button type="button" class="lms-action sm primary" onclick="adminSimpanCicilan('${row.student_id}', '${escapeHtml(row.bulan)}', ${row.nominal})" title="Tambahkan nominal pembayaran ini">
+              <i class="fas fa-plus"></i> Bayar
+            </button>
+            ${row.nominal > 0
+              ? `<button type="button" class="lms-action sm danger" onclick="adminResetPembayaran('${row.student_id}', '${escapeHtml(row.bulan)}')" title="Reset pembayaran menjadi Rp 0">
+                   <i class="fas fa-rotate-left"></i>
+                 </button>`
+              : ''}
+          </div>
+        </td>
+        <td>${statusBadge}</td>
+        <td>
+          ${row.nominal > 0
             ? `<div style="font-weight:700;font-size:0.8rem;">${escapeHtml(row.no_kwitansi)}</div>
                <div class="lms-muted" style="font-size:0.75rem;">${formatDateTime(row.tanggal_bayar)}</div>`
             : '<span class="lms-muted">-</span>'}
@@ -7304,24 +7399,36 @@ function renderAdminPembayaranTable() {
   }).join('');
 }
 
-async function adminTogglePembayaran(studentId, bulan, checked) {
-  if (!checked && !confirm('Batalkan status lunas untuk siswa ini?')) {
-    renderAdminPembayaranTable();
+async function adminSimpanCicilan(studentId, bulan, nominalSebelumnya) {
+  const inputEl = document.getElementById(`payInput-${studentId}`);
+  const tambahan = Number(inputEl?.value || 0);
+  const prev = Number(nominalSebelumnya || 0);
+
+  if (!Number.isFinite(tambahan) || tambahan <= 0) {
+    showToast('⚠️ Masukkan nominal pembayaran yang valid (lebih dari 0).');
+    inputEl?.focus();
     return;
   }
 
-  try {
-    const noKwitansi = checked
-      ? `INV-${bulan.replace('-', '')}-${studentId.slice(0, 4).toUpperCase()}`
-      : null;
+  const totalBaru = prev + tambahan;
 
+  // Aturan:
+  // 1. Jika sebelumnya 0 dan langsung bayar >= 150.000 -> CASH (Lunas)
+  // 2. Jika sudah pernah nyicil sebelumnya -> Target 200.000 (Lunas jika total >= 200.000)
+  const isCashDirect = (prev === 0 && tambahan >= BIAYA_BIMBEL_CASH);
+  const targetBerlaku = isCashDirect ? BIAYA_BIMBEL_CASH : BIAYA_BIMBEL_CICIL;
+  const isLunas = isCashDirect || (totalBaru >= BIAYA_BIMBEL_CICIL);
+  const statusBaru = isLunas ? 'lunas' : 'cicilan';
+  const noKwitansi = `INV-${bulan.replace('-', '')}-${studentId.slice(0, 4).toUpperCase()}`;
+
+  try {
     const payload = {
       student_id: studentId,
       bulan,
-      nominal: BIAYA_BIMBEL_DEFAULT,
-      status: checked ? 'lunas' : 'belum_lunas',
+      nominal: totalBaru,
+      status: statusBaru,
       no_kwitansi: noKwitansi,
-      tanggal_bayar: checked ? new Date().toISOString() : null,
+      tanggal_bayar: new Date().toISOString(),
       verified_by: currentUser.id,
       updated_at: new Date().toISOString()
     };
@@ -7332,28 +7439,36 @@ async function adminTogglePembayaran(studentId, bulan, checked) {
 
     if (error) throw error;
 
-    if (checked) {
-      showToast('✅ Pembayaran Rp 150.000 ditandai LUNAS.');
-      // Otomatis kirim notifikasi ke siswa
+    const sisa = Math.max(0, targetBerlaku - totalBaru);
+
+    if (isLunas) {
+      const skemaLabel = isCashDirect ? 'Cash' : 'Cicilan';
+      showToast(`✅ Pembayaran ${skemaLabel} ${formatRupiah(totalBaru)} dicatat (LUNAS)!`);
       createNotification(
         studentId,
         '💳 Pembayaran Bimbel Lunas',
-        `Pembayaran biaya bimbel Rp 150.000 untuk bulan ${formatBulanIndo(bulan)} telah dikonfirmasi LUNAS. Struk sudah tersedia.`,
+        `Pembayaran masuk ${formatRupiah(tambahan)} untuk bulan ${formatBulanIndo(bulan)}. Skema ${skemaLabel} total ${formatRupiah(totalBaru)} (LUNAS).`,
         'info',
         '#pembayaran'
       );
     } else {
-      showToast('↩️ Status diubah menjadi Belum Lunas.');
+      showToast(`✅ Cicilan ${formatRupiah(tambahan)} dicatat. Total: ${formatRupiah(totalBaru)} (Sisa dari Rp 200.000: ${formatRupiah(sisa)})`);
+      createNotification(
+        studentId,
+        '💰 Cicilan Bimbel Diterima',
+        `Pembayaran cicilan ${formatRupiah(tambahan)} untuk bulan ${formatBulanIndo(bulan)} diterima. Total terbayar: ${formatRupiah(totalBaru)}, sisa: ${formatRupiah(sisa)} (tarif cicilan Rp 200.000).`,
+        'info',
+        '#pembayaran'
+      );
     }
 
     await loadAdminPembayaran();
   } catch (err) {
-    showToast('❌ Gagal memperbarui pembayaran: ' + err.message);
-    renderAdminPembayaranTable();
+    showToast('❌ Gagal menyimpan pembayaran: ' + err.message);
   }
 }
 
-// --- SISWA: LIHAT & CETAK STRUK PEMBAYARAN LUNAS ---
+// --- SISWA: LIHAT & CETAK STRUK PEMBAYARAN (LUNAS / CICILAN) ---
 let SISWA_PAY_LIST = [];
 
 async function loadSiswaPembayaran() {
@@ -7372,12 +7487,10 @@ async function loadSiswaPembayaran() {
 
     if (error) throw error;
 
-    SISWA_PAY_LIST = data || [];
-    const lunasList = SISWA_PAY_LIST.filter(p => p.status === 'lunas');
+    SISWA_PAY_LIST = (data || []).filter(p => Number(p.nominal || 0) > 0);
 
-    // Jika ada pembayaran lunas, langsung tampilkan struk terbaru
-    if (lunasList.length > 0) {
-      tampilkanStrukSiswa(lunasList[0]);
+    if (SISWA_PAY_LIST.length > 0) {
+      tampilkanStrukSiswa(SISWA_PAY_LIST[0]);
     } else if (strukWrap) {
       strukWrap.classList.add('hidden');
     }
@@ -7385,30 +7498,35 @@ async function loadSiswaPembayaran() {
     if (!SISWA_PAY_LIST.length) {
       listEl.innerHTML = `
         <div class="lms-empty">
-          Belum ada catatan pembayaran lunas.<br>
-          <span style="font-size:0.8rem;">Biaya bimbel bulanan: <b>Rp 150.000</b>. Struk akan muncul otomatis setelah dikonfirmasi Admin.</span>
+          Belum ada catatan pembayaran.<br>
+          <span style="font-size:0.8rem;">Biaya bimbel bulanan: <b>Rp 150.000 (Cash)</b> atau <b>Rp 200.000 (Cicilan)</b>. Struk akan muncul otomatis setelah dicatat Admin.</span>
         </div>`;
       return;
     }
 
     listEl.innerHTML = SISWA_PAY_LIST.map((p, idx) => {
-      const isLunas = p.status === 'lunas';
+      const terbayar = Number(p.nominal || 0);
+      const info = hitungStatusPembayaran(terbayar, p.status);
+      const isLunas = info.status === 'lunas';
+
       return `
         <div class="lms-card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div>
             <h4>Periode: ${escapeHtml(formatBulanIndo(p.bulan))}</h4>
             <div class="lms-muted">
-              Biaya: <b>${formatRupiah(p.nominal)}</b>
-              ${isLunas ? ` • No. Struk: <b>${escapeHtml(p.no_kwitansi || '-')}</b> • Lunas pada ${formatDate(p.tanggal_bayar)}` : ''}
+              Sudah Dibayar: <b>${formatRupiah(terbayar)}</b>
+              ${!isLunas ? ` • Sisa (dari Rp 200.000): <b style="color:var(--danger);">${formatRupiah(info.sisa)}</b>` : ` • Tarif ${info.isCash ? 'Cash Rp 150.000' : 'Cicilan Rp 200.000'}`}
+              • No. Struk: <b>${escapeHtml(p.no_kwitansi || '-')}</b>
+              • Update: ${formatDate(p.tanggal_bayar)}
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
             ${isLunas
-              ? `<span class="lms-status"><i class="fas fa-check-circle"></i> Lunas</span>
-                 <button class="lms-action sm primary" onclick="tampilkanStrukSiswaByIndex(${idx})">
-                   <i class="fas fa-receipt"></i> Lihat Struk
-                 </button>`
-              : '<span class="lms-status warn"><i class="fas fa-clock"></i> Belum Lunas</span>'}
+              ? '<span class="lms-status"><i class="fas fa-check-circle"></i> Lunas</span>'
+              : '<span class="lms-status warn"><i class="fas fa-coins"></i> Cicilan</span>'}
+            <button class="lms-action sm primary" onclick="tampilkanStrukSiswaByIndex(${idx})">
+              <i class="fas fa-receipt"></i> Lihat Struk
+            </button>
           </div>
         </div>
       `;
@@ -7419,24 +7537,42 @@ async function loadSiswaPembayaran() {
   }
 }
 
-function tampilkanStrukSiswaByIndex(idx) {
-  const item = SISWA_PAY_LIST[idx];
-  if (item && item.status === 'lunas') {
-    tampilkanStrukSiswa(item);
-    document.getElementById('siswaStrukWrapper')?.scrollIntoView({ behavior: 'smooth' });
-  }
-}
-
 function tampilkanStrukSiswa(pay) {
   const wrap = document.getElementById('siswaStrukWrapper');
   if (!wrap || !pay) return;
+
+  const terbayar = Number(pay.nominal || 0);
+  const info = hitungStatusPembayaran(terbayar, pay.status);
+  const isLunas = info.status === 'lunas';
 
   document.getElementById('strukNoKwitansi').innerText = pay.no_kwitansi || '-';
   document.getElementById('strukNamaSiswa').innerText = currentProfile?.full_name || currentProfile?.email || '-';
   document.getElementById('strukKelasNisn').innerText = `${currentProfile?.kelas || '-'} / ${currentProfile?.nip_nisn || '-'}`;
   document.getElementById('strukPeriode').innerText = formatBulanIndo(pay.bulan);
   document.getElementById('strukTanggalBayar').innerText = formatDateTime(pay.tanggal_bayar);
-  document.getElementById('strukNominal').innerText = formatRupiah(pay.nominal || BIAYA_BIMBEL_DEFAULT);
+  document.getElementById('strukNominal').innerText = formatRupiah(terbayar);
+
+  const badgeEl = document.getElementById('strukStatusBadge');
+  if (badgeEl) {
+    if (isLunas) {
+      badgeEl.style.background = 'var(--pastel-mint)';
+      badgeEl.style.color = 'var(--pastel-mint-ink)';
+      badgeEl.style.borderColor = '#22C55E';
+      badgeEl.innerHTML = '<i class="fas fa-check-circle"></i> LUNAS';
+    } else {
+      badgeEl.style.background = 'var(--pastel-yellow)';
+      badgeEl.style.color = 'var(--pastel-yellow-ink)';
+      badgeEl.style.borderColor = '#F5A524';
+      badgeEl.innerHTML = '<i class="fas fa-coins"></i> CICILAN';
+    }
+  }
+
+  const sisaEl = document.getElementById('strukSisaInfo');
+  if (sisaEl) {
+    sisaEl.innerHTML = isLunas
+      ? `Skema ${info.isCash ? 'Cash Rp 150.000' : 'Cicilan Rp 200.000'} — <b>Lunas</b>`
+      : `Skema Cicilan (Target Rp 200.000) • Sisa Tagihan: <b style="color:var(--danger);">${formatRupiah(info.sisa)}</b>`;
+  }
 
   wrap.classList.remove('hidden');
 }
