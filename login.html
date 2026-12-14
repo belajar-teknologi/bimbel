@@ -5285,7 +5285,7 @@ async function loadSiswaAssignments() {
           <form onsubmit="siswaSubmitAssignment(event, ${t.id}, ${s?.id || 'null'}, ${expired})" style="margin-top:.7rem">
             <div class="lms-field"><label>Jawaban / Keterangan</label><textarea name="answer">${escapeHtml('')}</textarea></div>
             <div class="lms-field"><label>Foto (maks 10MB per file)</label><input type="file" name="photos" accept="image/*" multiple></div>
-            <button type="submit" class="lms-action primary sm" ${expired ? 'disabled' : ''}>
+            <button type="submit" class="lms-action primary sm">
               <i class="fas fa-paper-plane"></i> ${s ? 'Kirim Ulang / Tambah Foto' : 'Kirim Pengumpulan'}
             </button>
           </form>
@@ -5297,7 +5297,6 @@ async function loadSiswaAssignments() {
 
 async function siswaSubmitAssignment(e, assignmentId, existingSubmissionId, expired) {
   e.preventDefault();
-  if (expired) { showToast('⚠️ Tenggat sudah lewat.'); return; }
   if (!cloudinaryReady()) { showToast('⚠️ Cloudinary belum dikonfigurasi oleh Admin. Hubungi guru/admin.'); return; }
   const form = e.target;
   const answer = form.elements.answer.value.trim();
