@@ -1,376 +1,762 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=5.0">
-<title>Kerjakan PR · EduSmart</title>
-<script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<!-- PENTING: Supabase SDK -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
-* { -webkit-tap-highlight-color: transparent; }
-body { font-family: 'Plus Jakarta Sans', sans-serif; background: #f8fafc; min-height: 100vh; }
-input, textarea { font-size: 16px; }
-@media (min-width: 768px) { input, textarea { font-size: 13px !important; } }
-.spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.3); border-top-color: white; border-radius: 50%; animation: spin .6s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cek Jawaban & Penilaian Tugas — EduSmart LMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <style>
+    :root {
+      --bg-main: #EBF3FA;
+      --bg-main-soft: #F4F8FC;
+      --bg-card: #FFFFFF;
+      --accent-color: #0084FF;
+      --accent-hover: #0068CC;
+      --accent-soft: #E3F0FF;
+      --accent-glow: rgba(0, 132, 255, 0.18);
+      --pastel-yellow: #FFF3D6;
+      --pastel-yellow-ink: #B7791F;
+      --pastel-mint: #D9F5E6;
+      --pastel-mint-ink: #0F7B4F;
+      --pastel-coral: #FFE3E3;
+      --pastel-coral-ink: #C53030;
+      --pastel-blue: #E3F0FF;
+      --pastel-blue-ink: #0A5BB8;
+      --text-main: #1E2A44;
+      --text-muted: #7A8AA5;
+      --line: #E7EEF7;
+      --success: #22C55E;
+      --danger: #F26B6B;
+      --warning: #F5A524;
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --radius-pill: 999px;
+      --shadow-soft: 0 10px 30px rgba(0, 100, 200, 0.06);
+      --shadow-card: 0 12px 32px rgba(0, 100, 200, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #E3F0FF 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #F4F8FC 0%, transparent 50%),
+        var(--bg-main);
+      color: var(--text-main);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .app-header {
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: saturate(180%) blur(16px);
+      height: 70px;
+      padding: 0 1.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: var(--text-main);
+    }
+    .brand i { color: #FFB020; font-size: 1.3rem; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 1.75rem 1.25rem 3rem;
+    }
+
+    .panel-box {
+      background: var(--bg-card);
+      border: 1px solid #EAF2FB;
+      border-radius: var(--radius-lg);
+      padding: 1.5rem 1.75rem;
+      box-shadow: var(--shadow-soft);
+      margin-bottom: 1.4rem;
+    }
+
+    .assignment-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .assignment-title {
+      font-size: 1.45rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.35rem;
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 0.72rem;
+      font-weight: 800;
+    }
+    .badge.info { background: var(--pastel-blue); color: var(--pastel-blue-ink); }
+    .badge.success { background: var(--pastel-mint); color: var(--pastel-mint-ink); }
+    .badge.warn { background: var(--pastel-yellow); color: var(--pastel-yellow-ink); }
+    .badge.danger { background: var(--pastel-coral); color: var(--pastel-coral-ink); }
+
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.4rem;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid #EAF2FB;
+      border-radius: var(--radius-md);
+      padding: 1.15rem 1.25rem;
+      box-shadow: var(--shadow-soft);
+    }
+    .kpi-num { font-size: 1.85rem; font-weight: 800; color: var(--accent-color); line-height: 1.1; }
+    .kpi-label { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin-top: 4px; }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1.2rem;
+    }
+    .toolbar-left { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; }
+
+    input[type="text"], input[type="number"], select, textarea {
+      font: inherit;
+      font-size: 0.88rem;
+      padding: 10px 14px;
+      border: 1.5px solid var(--line);
+      border-radius: 12px;
+      background: var(--bg-main-soft);
+      color: var(--text-main);
+      outline: none;
+      transition: all 0.18s ease;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent-color);
+      background: #fff;
+      box-shadow: 0 0 0 4px var(--accent-glow);
+    }
+
+    .btn {
+      border: 1.5px solid var(--line);
+      background: #fff;
+      color: var(--text-main);
+      padding: 0.58rem 1.05rem;
+      border-radius: var(--radius-pill);
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: all 0.18s ease;
+    }
+    .btn:hover { background: var(--accent-soft); border-color: var(--accent-color); color: var(--accent-color); transform: translateY(-1px); }
+    .btn.primary {
+      background: linear-gradient(135deg, #0084FF 0%, #4FA9FF 100%);
+      color: #fff;
+      border-color: transparent;
+      box-shadow: 0 8px 18px rgba(0, 132, 255, 0.25);
+    }
+    .btn.primary:hover { color: #fff; box-shadow: 0 12px 24px rgba(0, 132, 255, 0.35); }
+    .btn.success {
+      background: var(--pastel-mint);
+      color: var(--pastel-mint-ink);
+      border-color: #C3F0DC;
+    }
+    .btn.success:hover { background: var(--success); color: #fff; border-color: var(--success); }
+    .btn.sm { padding: 6px 12px; font-size: 0.76rem; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+    .sub-card {
+      background: #fff;
+      border: 1px solid #EAF2FB;
+      border-radius: var(--radius-md);
+      padding: 1.25rem 1.4rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 4px 16px rgba(0, 100, 200, 0.04);
+      transition: box-shadow 0.2s ease;
+    }
+    .sub-card:hover { box-shadow: var(--shadow-card); }
+    .sub-card.graded { border-left: 5px solid var(--success); }
+    .sub-card.pending { border-left: 5px solid var(--warning); }
+
+    .sub-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin-bottom: 0.8rem;
+      padding-bottom: 0.7rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .student-name { font-size: 1rem; font-weight: 800; }
+    .student-meta { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+
+    .answer-box {
+      background: var(--bg-main-soft);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      margin-bottom: 0.85rem;
+    }
+
+    .photo-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 1rem;
+    }
+    .photo-thumb {
+      width: 140px;
+      height: 110px;
+      object-fit: cover;
+      border-radius: 12px;
+      border: 2px solid var(--line);
+      cursor: pointer;
+      transition: transform 0.18s ease, border-color 0.18s ease;
+    }
+    .photo-thumb:hover { transform: scale(1.04); border-color: var(--accent-color); }
+
+    .grade-form {
+      display: grid;
+      grid-template-columns: 140px 1fr auto;
+      gap: 0.75rem;
+      align-items: end;
+      background: #F8FBFF;
+      border: 1px solid #E3F0FF;
+      padding: 0.9rem 1rem;
+      border-radius: 14px;
+    }
+    .field label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .field input { width: 100%; background: #fff; }
+
+    .empty-state {
+      text-align: center;
+      padding: 2.2rem 1rem;
+      color: var(--text-muted);
+      border: 1.5px dashed #C9DBEE;
+      border-radius: var(--radius-md);
+      background: var(--bg-main-soft);
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: #1E2A44;
+      color: #fff;
+      padding: 12px 22px;
+      border-radius: var(--radius-pill);
+      font-size: 0.85rem;
+      font-weight: 700;
+      box-shadow: 0 14px 36px rgba(30, 42, 68, 0.25);
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    .toast.show { display: flex; }
+
+    .rapor-note {
+      background: var(--pastel-mint);
+      color: var(--pastel-mint-ink);
+      border: 1px solid #C3F0DC;
+      border-radius: 12px;
+      padding: 0.7rem 1rem;
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 0.8rem;
+    }
+
+    @media (max-width: 700px) {
+      .grade-form { grid-template-columns: 1fr; }
+      .app-header { padding: 0 1rem; }
+      .panel-box { padding: 1.15rem; }
+    }
+  </style>
 </head>
-<body class="text-slate-800 antialiased pb-24">
+<body>
 
-<!-- TOAST -->
-<div id="toast-container" class="fixed top-5 right-5 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none"></div>
+  <div id="toast" class="toast"><i class="fas fa-info-circle" style="color:#FFD66B;"></i> <span id="toastMsg">-</span></div>
 
-<!-- HEADER -->
-<header class="bg-indigo-700 text-white sticky top-0 z-30 shadow-md">
-  <div class="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between">
-    <div class="flex items-center gap-2">
-      <div class="w-9 h-9 bg-white text-indigo-700 rounded-full flex items-center justify-center shadow">
-        <i class="fa-solid fa-file-signature text-lg"></i>
-      </div>
-      <div>
-        <h1 class="font-bold text-sm leading-tight">Kerjakan PR</h1>
-        <p class="text-[10px] text-indigo-200" id="hdr-info">Memuat data...</p>
-      </div>
+  <header class="app-header">
+    <div class="brand">
+      <i class="fas fa-graduation-cap"></i>
+      <span>EduSmart LMS <span style="color:var(--text-muted); font-weight:600; font-size:0.9rem;">/ Cek Jawaban Tugas</span></span>
     </div>
-    <button onclick="window.close()" class="bg-indigo-600 hover:bg-indigo-500 text-xs px-3 py-2 rounded-lg font-medium transition">
-      <i class="fa-solid fa-xmark"></i> Tutup
-    </button>
-  </div>
-</header>
+    <div style="display:flex; gap:8px;">
+      <button class="btn sm" onclick="loadAllData()"><i class="fas fa-sync"></i> Refresh</button>
+      <a href="login.html" class="btn sm"><i class="fas fa-arrow-left"></i> Kembali</a>
+    </div>
+  </header>
 
-<main class="max-w-3xl mx-auto p-4 space-y-5">
+  <main class="container">
+    <!-- INFO TUGAS -->
+    <div class="panel-box" id="assignmentInfoBox">
+      <div class="empty-state"><i class="fas fa-spinner fa-spin"></i> Memuat informasi tugas...</div>
+    </div>
 
-  <!-- LOADING -->
-  <div id="loading" class="text-center py-10">
-    <i class="fa-solid fa-spinner fa-spin text-3xl text-indigo-600"></i>
-    <p class="text-sm text-slate-500 mt-2">Memuat detail PR...</p>
-  </div>
-
-  <!-- KONTEN UTAMA -->
-  <div id="main-content" class="hidden space-y-4">
-    
-    <!-- CARD INSTRUKSI PR DARI GURU -->
-    <div class="bg-white p-5 rounded-2xl border shadow-sm border-l-4 border-l-indigo-600">
-      <h2 class="font-bold text-lg text-indigo-900 mb-1" id="lbl-judul">-</h2>
-      <div class="flex flex-wrap gap-2 text-xs mb-3">
-        <span class="bg-indigo-50 text-indigo-700 px-2 py-1 rounded-md font-semibold" id="lbl-mapel"><i class="fas fa-book"></i> -</span>
-        <span class="bg-red-50 text-red-700 px-2 py-1 rounded-md font-semibold" id="lbl-tenggat"><i class="fas fa-clock"></i> -</span>
+    <!-- RINGKASAN KPI -->
+    <div class="grid-kpi" id="kpiSection" style="display:none;">
+      <div class="kpi-card">
+        <div class="kpi-num" id="kpiTotal">0</div>
+        <div class="kpi-label">Total Pengumpulan</div>
       </div>
-      <div class="text-sm text-slate-600 bg-slate-50 p-3 rounded-xl border" id="lbl-deskripsi">-</div>
-      
-      <!-- TOMBOL DOWNLOAD SOAL (Jika ada) -->
-      <div id="area-soal" class="mt-3 hidden">
-        <a id="btn-download-soal" href="#" target="_blank" class="inline-flex items-center gap-2 bg-blue-100 text-blue-700 font-bold px-4 py-2 rounded-lg text-xs hover:bg-blue-200 transition">
-          <i class="fas fa-file-download"></i> Unduh Kertas Soal PR
-        </a>
+      <div class="kpi-card">
+        <div class="kpi-num" id="kpiDinilai" style="color:var(--success);">0</div>
+        <div class="kpi-label">Sudah Dinilai</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-num" id="kpiBelum" style="color:var(--warning);">0</div>
+        <div class="kpi-label">Belum Dinilai</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-num" id="kpiRata">-</div>
+        <div class="kpi-label">Rata-rata Nilai</div>
       </div>
     </div>
 
-    <!-- FORM PENGUMPULAN JAWABAN (MODE SISWA) -->
-    <div id="form-siswa" class="bg-white p-5 rounded-2xl border shadow-sm">
-      <h2 class="font-bold text-sm mb-3 flex items-center gap-2">
-        <i class="fa-solid fa-paper-plane text-emerald-600"></i> Form Pengumpulan
-      </h2>
-      
-      <div class="space-y-4">
-        <!-- Jawaban Teks -->
-        <div>
-          <label class="block font-semibold mb-1 text-xs">Jawaban Teks (Opsional)</label>
-          <textarea id="jawaban-teks" rows="4" placeholder="Ketik jawabanmu di sini..." class="w-full px-3 py-2 border rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 outline-none"></textarea>
+    <!-- FILTER & DAFTAR JAWABAN -->
+    <div class="panel-box">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input type="text" id="searchInput" placeholder="Cari nama / email / kelas siswa..." oninput="renderSubmissions()" style="min-width:240px;">
+          <select id="statusFilter" onchange="renderSubmissions()">
+            <option value="">Semua Status</option>
+            <option value="terkirim">Belum Dinilai</option>
+            <option value="dinilai">Sudah Dinilai</option>
+          </select>
         </div>
-
-        <!-- Upload Foto -->
-        <div>
-          <label class="block font-semibold mb-1 text-xs">Upload Foto Jawaban (Maks 5 foto)</label>
-          <div class="border-2 border-dashed border-slate-300 rounded-xl p-4 text-center bg-slate-50 hover:bg-indigo-50 transition">
-            <input id="file-foto" type="file" accept="image/*" multiple class="hidden">
-            <button type="button" onclick="document.getElementById('file-foto').click()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg text-xs transition">
-              <i class="fa-solid fa-camera"></i> Pilih / Ambil Foto
-            </button>
-            <div id="preview-list" class="grid grid-cols-3 gap-2 mt-3"></div>
-          </div>
-        </div>
-
-        <button id="btn-kirim" onclick="kirimJawaban()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-lg transition flex items-center justify-center gap-2 text-sm">
-          <i class="fa-solid fa-paper-plane"></i> Kirim Jawaban PR
+        <button class="btn success sm" id="btnSaveAll" onclick="saveAllGrades()" style="display:none;">
+          <i class="fas fa-save"></i> Simpan Semua Nilai
         </button>
       </div>
-    </div>
 
-    <!-- PANEL GURU (Hanya tampil jika mode=guru) -->
-    <div id="panel-guru" class="hidden bg-white p-5 rounded-2xl border shadow-sm">
-      <h2 class="font-bold text-sm mb-3 flex items-center gap-2">
-        <i class="fa-solid fa-list-check text-indigo-600"></i> Rekap Pengumpulan Siswa
-      </h2>
-      <div id="list-jawaban-siswa" class="space-y-3">
-        <div class="text-center text-slate-400 py-4"><i class="fa-solid fa-spinner fa-spin"></i> Memuat data...</div>
+      <div id="submissionList">
+        <div class="empty-state"><i class="fas fa-spinner fa-spin"></i> Memuat jawaban siswa...</div>
       </div>
     </div>
+  </main>
 
-  </div>
-</main>
+  <script>
+    const SUPABASE_URL = 'https://fjedugqoeupieqxfcprw.supabase.co';
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqZWR1Z3FvZXVwaWVxeGZjcHJ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NDgwNTcsImV4cCI6MjEwOTAyNDA1N30.R59XI8nSssSc4-sk5YZtdqGw168OrZHH6ZL6SgF2wSw';
 
-<script>
-// ============ KONFIGURASI ============
-const SUPABASE_URL = 'https://fjedugqoeupieqxfcprw.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZqZWR1Z3FvZXVwaWVxeGZjcHJ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NDgwNTcsImV4cCI6MjEwOTAyNDA1N30.R59XI8nSssSc4-sk5YZtdqGw168OrZHH6ZL6SgF2wSw';
-const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// ============ STATE ============
-let currentUser = null;
-let tugasId = null;
-let isGuruMode = false;
-let filesDraft = [];
+    const urlParams = new URLSearchParams(window.location.search);
+    const assignmentId = urlParams.get('id');
 
-// ============ UTIL ============
-function showToast(msg, type="info") {
-  const c = document.getElementById("toast-container");
-  const t = document.createElement("div");
-  const bg = type === "success" ? "bg-emerald-600" : type === "error" ? "bg-red-600" : "bg-indigo-600";
-  t.className = `${bg} text-white text-xs px-4 py-3 rounded-xl shadow-xl flex items-center justify-between gap-3 pointer-events-auto mb-2`;
-  t.innerHTML = `<span>${msg}</span>`;
-  c.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
-}
+    let currentUser = null;
+    let currentAssignment = null;
+    let submissionsCache = [];
 
-function formatTanggal(iso) {
-  if(!iso) return '-';
-  try {
-    return new Date(iso).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  } catch(e) { return "-"; }
-}
-
-// ============ INIT ============
-document.addEventListener("DOMContentLoaded", async () => {
-  const urlParams = new URLSearchParams(window.location.search);
-  tugasId = urlParams.get('id');
-  isGuruMode = urlParams.get('mode') === 'guru'; // Deteksi Mode Guru
-  const judul = urlParams.get('judul') || 'Tugas';
-  const mapel = urlParams.get('mapel') || 'Umum';
-  const tenggat = urlParams.get('tenggat') || '';
-
-  if (!tugasId) {
-    document.getElementById('loading').innerHTML = '<div class="text-red-500 font-bold">Error: ID Tugas tidak ditemukan di URL.</div>';
-    return;
-  }
-
-  try {
-    // Beri jeda sebentar agar Supabase selesai memuat session dari localStorage
-    await new Promise(r => setTimeout(r, 800));
-
-    const { data: { session }, error: sessionErr } = await supabase.auth.getSession();
-    if (sessionErr) throw sessionErr;
-    if (!session) {
-      document.getElementById('loading').innerHTML = '<div class="text-red-500 font-bold">Anda belum login. Silakan kembali ke Dashboard utama dan login.</div>';
-      return;
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      const m = document.getElementById('toastMsg');
+      if (!t || !m) return;
+      m.innerText = msg;
+      t.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
     }
-    currentUser = session.user;
 
-    // Tampilkan data utama
-    document.getElementById('lbl-judul').innerText = judul;
-    document.getElementById('lbl-mapel').innerHTML = `<i class="fas fa-book"></i> ${mapel}`;
-    document.getElementById('lbl-tenggat').innerHTML = `<i class="fas fa-clock"></i> Tenggat: ${formatTanggal(tenggat)}`;
-    
-    // Ambil detail tugas (deskripsi & lampiran)
-    const { data: t, error: tErr } = await supabase.from('assignments').select('description, attachment_url').eq('id', tugasId).single();
-    if (!tErr && t) {
-      document.getElementById('lbl-deskripsi').innerText = t.description || 'Tidak ada instruksi khusus.';
-      if (t.attachment_url) {
-        document.getElementById('area-soal').classList.remove('hidden');
-        document.getElementById('btn-download-soal').href = t.attachment_url;
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return '-';
+      try {
+        return new Date(iso).toLocaleString('id-ID', {
+          day: '2-digit', month: 'short', year: 'numeric',
+          hour: '2-digit', minute: '2-digit'
+        });
+      } catch (_) {
+        return iso;
       }
     }
 
-    // ATUR TAMPILAN BERDASARKAN MODE
-    if (isGuruMode) {
-      document.getElementById('hdr-info').innerText = "Mode Guru · Penilaian";
-      document.getElementById('form-siswa').classList.add('hidden');
-      document.getElementById('panel-guru').classList.remove('hidden');
-      loadJawabanSiswa(tugasId);
-    } else {
-      document.getElementById('hdr-info').innerText = "Mode Siswa · Pengumpulan";
-      document.getElementById('form-siswa').classList.remove('hidden');
-      document.getElementById('panel-guru').classList.add('hidden');
+    window.addEventListener('load', async () => {
+      if (!assignmentId) {
+        document.getElementById('assignmentInfoBox').innerHTML = `
+          <div class="empty-state" style="color:var(--danger);">
+            <i class="fas fa-triangle-exclamation"></i> ID tugas tidak ditemukan di URL.<br>
+            <small>Buka halaman ini melalui tombol <b>Cek Jawaban</b> di menu Tugas pada dashboard Guru.</small>
+          </div>`;
+        document.getElementById('submissionList').innerHTML = '';
+        return;
+      }
+
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      if (!session?.user) {
+        document.getElementById('assignmentInfoBox').innerHTML = `
+          <div class="empty-state" style="color:var(--danger);">
+            <i class="fas fa-lock"></i> Sesi login tidak ditemukan. Silakan login terlebih dahulu di <a href="login.html">login.html</a>.
+          </div>`;
+        document.getElementById('submissionList').innerHTML = '';
+        return;
+      }
+      currentUser = session.user;
+      await loadAllData();
+    });
+
+    async function loadAllData() {
+      await Promise.all([loadAssignmentDetail(), loadSubmissions()]);
     }
 
-    // Hilangkan Loading & Tampilkan Konten
-    document.getElementById('loading').classList.add('hidden');
-    document.getElementById('main-content').classList.remove('hidden');
+    async function loadAssignmentDetail() {
+      const box = document.getElementById('assignmentInfoBox');
+      try {
+        const { data, error } = await supabaseClient
+          .from('assignments')
+          .select('*, classes(class_name), subjects(subject_name)')
+          .eq('id', Number(assignmentId))
+          .single();
 
-  } catch (err) {
-    console.error(err);
-    document.getElementById('loading').innerHTML = `<div class="text-red-500 font-bold p-4">Gagal memuat: ${err.message}</div>`;
-  }
-});
+        if (error) throw error;
+        currentAssignment = data;
 
-// ============ HANDLE FILE SISWA ============
-document.getElementById('file-foto')?.addEventListener('change', (e) => {
-  const files = Array.from(e.target.files || []);
-  files.forEach(f => {
-    if (filesDraft.length >= 5) return;
-    if (!f.type.startsWith('image/')) return;
-    filesDraft.push({ file: f, url: URL.createObjectURL(f) });
-  });
-  e.target.value = '';
-  renderPreview();
-});
+        const statusBadge = data.is_published
+          ? '<span class="badge success"><i class="fas fa-check-circle"></i> Terbit</span>'
+          : '<span class="badge warn"><i class="fas fa-clock"></i> Draft</span>';
 
-function renderPreview() {
-  const list = document.getElementById('preview-list');
-  if(!list) return;
-  list.innerHTML = filesDraft.map((item, i) => `
-    <div class="relative rounded-lg overflow-hidden border bg-white shadow-sm">
-      <img src="${item.url}" class="w-full h-20 object-cover">
-      <button onclick="hapusFile(${i})" class="absolute top-1 right-1 bg-red-500 text-white w-5 h-5 rounded-full text-[10px]"><i class="fas fa-times"></i></button>
-    </div>
-  `).join('');
-}
+        const lampiranHtml = data.attachment_url
+          ? `<a href="${escapeHtml(data.attachment_url)}" target="_blank" rel="noopener" class="btn sm"><i class="fas fa-paperclip"></i> Lihat Lampiran Soal</a>`
+          : '';
 
-function hapusFile(index) {
-  URL.revokeObjectURL(filesDraft[index].url);
-  filesDraft.splice(index, 1);
-  renderPreview();
-}
-
-// ============ KIRIM JAWABAN (SISWA) ============
-async function kirimJawaban() {
-  const btn = document.getElementById('btn-kirim');
-  const teks = document.getElementById('jawaban-teks').value.trim();
-  
-  if (!teks && filesDraft.length === 0) {
-    showToast("Isi jawaban teks atau pilih minimal 1 foto.", "error");
-    return;
-  }
-
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Mengunggah...';
-
-  try {
-    // 1. Buat / Update Data Submission
-    let submissionId;
-    const { data: existing } = await supabase.from('assignment_submissions')
-      .select('id').eq('assignment_id', tugasId).eq('student_id', currentUser.id).maybeSingle();
-
-    if (existing) {
-      submissionId = existing.id;
-      await supabase.from('assignment_submissions').update({
-        answer_text: teks,
-        submitted_at: new Date().toISOString(),
-        status: 'terkirim'
-      }).eq('id', submissionId);
-    } else {
-      const { data: newSub, error } = await supabase.from('assignment_submissions').insert({
-        assignment_id: tugasId,
-        student_id: currentUser.id,
-        answer_text: teks,
-        submitted_at: new Date().toISOString(),
-        status: 'terkirim'
-      }).select('id').single();
-      if (error) throw error;
-      submissionId = newSub.id;
-    }
-
-    // 2. Upload Foto (Jika Ada) ke Supabase Storage
-    for (let fileObj of filesDraft) {
-      const fileExt = fileObj.file.name.split('.').pop();
-      const fileName = `${submissionId}_${Date.now()}.${fileExt}`;
-      
-      const { error: upErr } = await supabase.storage.from('materials').upload(`tugas_siswa/${fileName}`, fileObj.file);
-      if (upErr) throw new Error("Gagal upload foto: " + upErr.message);
-
-      const { data: pubUrl } = supabase.storage.from('materials').getPublicUrl(`tugas_siswa/${fileName}`);
-
-      await supabase.from('assignment_submission_files').insert({
-        submission_id: submissionId,
-        cloudinary_url: pubUrl.publicUrl, 
-        file_name: fileObj.file.name
-      });
-    }
-
-    showToast("✅ Jawaban PR berhasil dikirim!", "success");
-    filesDraft = [];
-    document.getElementById('jawaban-teks').value = '';
-    renderPreview();
-    
-    setTimeout(() => window.close(), 2000);
-
-  } catch (err) {
-    showToast(err.message, "error");
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Kirim Jawaban PR';
-  }
-}
-
-// ============ LOAD JAWABAN (GURU) ============
-async function loadJawabanSiswa(assignmentId) {
-  const el = document.getElementById('list-jawaban-siswa');
-  try {
-    const { data, error } = await supabase.from('assignment_submissions')
-      .select('*, profiles:student_id(full_name, kelas), assignment_submission_files(*)')
-      .eq('assignment_id', assignmentId)
-      .order('submitted_at', { ascending: false });
-
-    if (error) throw error;
-    if (!data.length) {
-      el.innerHTML = '<div class="text-center text-slate-400 py-6">Belum ada siswa yang mengumpulkan.</div>';
-      return;
-    }
-
-    el.innerHTML = data.map(s => `
-      <div class="border rounded-xl p-4 bg-slate-50">
-        <div class="flex justify-between items-start mb-2">
-          <div>
-            <b class="text-sm text-indigo-900">${s.profiles?.full_name || 'Siswa'}</b>
-            <div class="text-[10px] text-slate-500">Kelas: ${s.profiles?.kelas || '-'} • Dikirim: ${formatTanggal(s.submitted_at)}</div>
+        box.innerHTML = `
+          <div class="assignment-header">
+            <div style="flex:1; min-width:260px;">
+              <div style="margin-bottom:0.4rem;">${statusBadge}</div>
+              <h1 class="assignment-title">${escapeHtml(data.title || 'Tugas Tanpa Judul')}</h1>
+              <div class="meta-row">
+                <span><i class="fas fa-people-group"></i> ${escapeHtml(data.classes?.class_name || '-')}</span>
+                <span>•</span>
+                <span><i class="fas fa-book"></i> ${escapeHtml(data.subjects?.subject_name || '-')}</span>
+                <span>•</span>
+                <span><i class="fas fa-calendar-alt"></i> Tenggat: ${formatDateTime(data.due_at)}</span>
+              </div>
+            </div>
+            <div>${lampiranHtml}</div>
           </div>
-          <span class="text-[10px] px-2 py-1 rounded-full font-bold ${s.status === 'dinilai' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}">
-            ${s.status === 'dinilai' ? 'Sudah Dinilai' : 'Belum Dinilai'}
-          </span>
-        </div>
-        
-        ${s.answer_text ? `<div class="text-xs bg-white p-3 rounded-lg border mb-2">${s.answer_text}</div>` : ''}
-        
-        <div class="flex flex-wrap gap-2 mb-2">
-          ${(s.assignment_submission_files || []).map(f => `
-            <a href="${f.cloudinary_url}" target="_blank" class="block w-16 h-16 rounded-lg overflow-hidden border">
-              <img src="${f.cloudinary_url}" class="w-full h-full object-cover">
-            </a>
-          `).join('')}
-        </div>
-        
-        <div class="flex items-center gap-2 mt-3 pt-3 border-t">
-          <input type="number" id="score-${s.id}" value="${s.score || ''}" placeholder="Nilai 0-100" class="w-24 px-2 py-1 text-xs border rounded">
-          <input type="text" id="feedback-${s.id}" value="${s.feedback || ''}" placeholder="Feedback..." class="flex-1 px-2 py-1 text-xs border rounded">
-          <button onclick="guruBeriNilai('${s.id}')" class="bg-indigo-600 text-white text-xs px-3 py-1.5 rounded font-bold">Simpan</button>
-        </div>
-      </div>
-    `).join('');
-  } catch (e) {
-    el.innerHTML = `<div class="text-red-500 text-xs">Gagal memuat: ${e.message}</div>`;
-  }
-}
+          ${data.description ? `<p style="margin-top:0.9rem; color:var(--text-main); font-size:0.92rem; white-space:pre-wrap;">${escapeHtml(data.description)}</p>` : ''}
+          <div class="rapor-note">
+            <i class="fas fa-circle-check"></i>
+            Nilai yang disimpan di halaman ini otomatis masuk ke perhitungan Rapor Digital siswa (status: <b>dinilai</b>).
+          </div>
+        `;
+      } catch (err) {
+        box.innerHTML = `<div class="empty-state" style="color:var(--danger);">Gagal memuat detail tugas: ${escapeHtml(err.message)}</div>`;
+      }
+    }
 
-async function guruBeriNilai(submissionId) {
-  const score = document.getElementById(`score-${submissionId}`).value;
-  const feedback = document.getElementById(`feedback-${submissionId}`).value;
-  try {
-    await supabase.from('assignment_submissions').update({
-      score: score, 
-      feedback: feedback, 
-      status: 'dinilai', 
-      graded_at: new Date().toISOString()
-    }).eq('id', submissionId);
-    
-    showToast('✅ Nilai berhasil disimpan!', 'success');
-    loadJawabanSiswa(tugasId); // Refresh tampilan
-  } catch (e) {
-    showToast(e.message, 'error');
-  }
-}
-</script>
+    async function loadSubmissions() {
+      const listEl = document.getElementById('submissionList');
+      listEl.innerHTML = '<div class="empty-state"><i class="fas fa-spinner fa-spin"></i> Memuat jawaban siswa...</div>';
+
+      try {
+        const { data, error } = await supabaseClient
+          .from('assignment_submissions')
+          .select(`
+            id, student_id, answer_text, submitted_at, status, score, feedback, graded_at,
+            profiles:student_id(full_name, email, kelas, nip_nisn),
+            assignment_submission_files(id, cloudinary_url, file_name)
+          `)
+          .eq('assignment_id', Number(assignmentId))
+          .order('submitted_at', { ascending: false });
+
+        if (error) throw error;
+        submissionsCache = data || [];
+        updateKPI();
+        renderSubmissions();
+      } catch (err) {
+        listEl.innerHTML = `<div class="empty-state" style="color:var(--danger);">Gagal memuat pengumpulan: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function updateKPI() {
+      const kpiSection = document.getElementById('kpiSection');
+      const total = submissionsCache.length;
+      const dinilaiArr = submissionsCache.filter(s => s.status === 'dinilai' && s.score != null);
+      const dinilai = dinilaiArr.length;
+      const belum = total - dinilai;
+
+      let avgText = '-';
+      if (dinilai > 0) {
+        const sum = dinilaiArr.reduce((acc, s) => acc + Number(s.score || 0), 0);
+        avgText = (sum / dinilai).toFixed(1);
+      }
+
+      document.getElementById('kpiTotal').innerText = total;
+      document.getElementById('kpiDinilai').innerText = dinilai;
+      document.getElementById('kpiBelum').innerText = belum;
+      document.getElementById('kpiRata').innerText = avgText;
+      if (kpiSection) kpiSection.style.display = 'grid';
+
+      const btnAll = document.getElementById('btnSaveAll');
+      if (btnAll) btnAll.style.display = total > 0 ? 'inline-flex' : 'none';
+    }
+
+    function renderSubmissions() {
+      const listEl = document.getElementById('submissionList');
+      const q = (document.getElementById('searchInput')?.value || '').toLowerCase();
+      const statusF = document.getElementById('statusFilter')?.value || '';
+
+      const rows = submissionsCache.filter(s => {
+        if (statusF && (s.status || 'terkirim') !== statusF) return false;
+        const p = s.profiles || {};
+        const text = `${p.full_name || ''} ${p.email || ''} ${p.kelas || ''} ${p.nip_nisn || ''}`.toLowerCase();
+        if (q && !text.includes(q)) return false;
+        return true;
+      });
+
+      if (!rows.length) {
+        listEl.innerHTML = '<div class="empty-state">Belum ada jawaban siswa yang sesuai filter.</div>';
+        return;
+      }
+
+      listEl.innerHTML = rows.map(s => {
+        const p = s.profiles || {};
+        const isGraded = s.status === 'dinilai';
+        const statusBadge = isGraded
+          ? `<span class="badge success"><i class="fas fa-check-circle"></i> Dinilai (${escapeHtml(String(s.score ?? '-'))})</span>`
+          : `<span class="badge warn"><i class="fas fa-clock"></i> Belum Dinilai</span>`;
+
+        const files = s.assignment_submission_files || [];
+        const photosHtml = files.length
+          ? `<div class="photo-grid">
+              ${files.map(f => `
+                <a href="${escapeHtml(f.cloudinary_url)}" target="_blank" rel="noopener" title="${escapeHtml(f.file_name || 'Lihat foto')}">
+                  <img class="photo-thumb" src="${escapeHtml(f.cloudinary_url)}" alt="${escapeHtml(f.file_name || 'Lampiran')}">
+                </a>
+              `).join('')}
+            </div>`
+          : '';
+
+        return `
+          <div class="sub-card ${isGraded ? 'graded' : 'pending'}" data-sub-id="${s.id}">
+            <div class="sub-head">
+              <div>
+                <div class="student-name">${escapeHtml(p.full_name || p.email || s.student_id)}</div>
+                <div class="student-meta">
+                  Kelas: ${escapeHtml(p.kelas || '-')} • NISN: ${escapeHtml(p.nip_nisn || '-')} • Dikirim: ${formatDateTime(s.submitted_at)}
+                </div>
+              </div>
+              <div>${statusBadge}</div>
+            </div>
+
+            <div class="answer-box">${s.answer_text ? escapeHtml(s.answer_text) : '<span style="color:var(--text-muted); font-style:italic;">(Tidak ada teks jawaban, hanya lampiran foto)</span>'}</div>
+            ${photosHtml}
+
+            <div class="grade-form">
+              <div class="field">
+                <label>Nilai (0 – 100)</label>
+                <input type="number" min="0" max="100" step="0.01" id="score-${s.id}" class="score-input" data-sub-id="${s.id}" value="${s.score ?? ''}" placeholder="0 - 100">
+              </div>
+              <div class="field">
+                <label>Feedback Guru (Opsional)</label>
+                <input type="text" id="feedback-${s.id}" class="feedback-input" data-sub-id="${s.id}" value="${escapeHtml(s.feedback || '')}" placeholder="Contoh: Jawaban sudah bagus, pertahankan!">
+              </div>
+              <div>
+                <button class="btn primary" id="btn-save-${s.id}" onclick="saveGrade(${s.id}, '${s.student_id}')">
+                  <i class="fas fa-check"></i> Simpan Nilai
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function saveGrade(submissionId, studentId) {
+      const scoreEl = document.getElementById(`score-${submissionId}`);
+      const feedbackEl = document.getElementById(`feedback-${submissionId}`);
+      const btn = document.getElementById(`btn-save-${submissionId}`);
+
+      const rawVal = (scoreEl?.value || '').trim();
+      const score = Number(rawVal);
+      const feedback = (feedbackEl?.value || '').trim();
+
+      if (rawVal === '' || !Number.isFinite(score) || score < 0 || score > 100) {
+        showToast('⚠️ Nilai harus diisi angka 0 sampai 100.');
+        scoreEl?.focus();
+        return;
+      }
+
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+
+      try {
+        const { error } = await supabaseClient
+          .from('assignment_submissions')
+          .update({
+            score,
+            feedback: feedback || null,
+            status: 'dinilai',
+            graded_by: currentUser.id,
+            graded_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', submissionId);
+
+        if (error) throw error;
+
+        // Kirim notifikasi ke siswa
+        if (studentId) {
+          const judulTugas = currentAssignment?.title || 'Tugas';
+          await supabaseClient.from('notifications').insert({
+            user_id: studentId,
+            title: '✅ Nilai Tugas',
+            message: `Nilai "${judulTugas}" kamu: ${score}${feedback ? ' — ' + feedback : ''}`,
+            type: 'grade',
+            link: '#assignments',
+            is_read: false
+          });
+        }
+
+        // Update cache lokal
+        const item = submissionsCache.find(x => x.id === submissionId);
+        if (item) {
+          item.score = score;
+          item.feedback = feedback || null;
+          item.status = 'dinilai';
+          item.graded_at = new Date().toISOString();
+        }
+
+        updateKPI();
+        renderSubmissions();
+        showToast(`✅ Nilai ${score} berhasil disimpan & masuk ke rapor!`);
+      } catch (err) {
+        showToast('❌ Gagal menyimpan: ' + err.message);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = orig;
+        }
+      }
+    }
+
+    async function saveAllGrades() {
+      const btnAll = document.getElementById('btnSaveAll');
+      const scoreInputs = document.querySelectorAll('.score-input');
+      const targets = [];
+
+      scoreInputs.forEach(inp => {
+        const subId = Number(inp.getAttribute('data-sub-id'));
+        const raw = inp.value.trim();
+        if (raw === '') return;
+        const score = Number(raw);
+        if (!Number.isFinite(score) || score < 0 || score > 100) return;
+        const fbEl = document.getElementById(`feedback-${subId}`);
+        const feedback = (fbEl?.value || '').trim();
+        const sub = submissionsCache.find(x => x.id === subId);
+        targets.push({ subId, studentId: sub?.student_id, score, feedback });
+      });
+
+      if (!targets.length) {
+        showToast('⚠️ Isi minimal satu nilai (0–100) terlebih dahulu.');
+        return;
+      }
+
+      const orig = btnAll.innerHTML;
+      btnAll.disabled = true;
+      btnAll.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Menyimpan...';
+
+      let ok = 0;
+      for (const t of targets) {
+        const { error } = await supabaseClient
+          .from('assignment_submissions')
+          .update({
+            score: t.score,
+            feedback: t.feedback || null,
+            status: 'dinilai',
+            graded_by: currentUser.id,
+            graded_at: new Date().toISOString(),
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', t.subId);
+
+        if (!error) {
+          ok++;
+          if (t.studentId) {
+            await supabaseClient.from('notifications').insert({
+              user_id: t.studentId,
+              title: '✅ Nilai Tugas',
+              message: `Nilai "${currentAssignment?.title || 'Tugas'}" kamu: ${t.score}${t.feedback ? ' — ' + t.feedback : ''}`,
+              type: 'grade',
+              link: '#assignments',
+              is_read: false
+            });
+          }
+        }
+      }
+
+      btnAll.disabled = false;
+      btnAll.innerHTML = orig;
+      showToast(`✅ ${ok} nilai berhasil disimpan & masuk ke rapor!`);
+      await loadSubmissions();
+    }
+  </script>
 </body>
 </html>
