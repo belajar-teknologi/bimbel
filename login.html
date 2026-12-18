@@ -1585,7 +1585,27 @@
             <div class="panel-title"><span><i class="fas fa-tasks" style="color: var(--accent);"></i> Buat Tugas</span></div>
             <form onsubmit="adminCreateAssignment(event)">
               <div class="lms-grid">
-                <div class="lms-field"><label>Grup</label><select id="naClass" required></select></div>
+                <div class="lms-field" style="grid-column: 1 / -1;">
+  <label style="display:flex; justify-content:space-between; align-items:center;">
+    <span>Grup (bisa ceklis lebih dari satu)</span>
+    <span style="font-weight:700; text-transform:none; cursor:pointer; color:var(--accent); font-size:0.78rem;">
+      <input type="checkbox" id="naClassSelectAll" onchange="document.querySelectorAll('.na-class-cb').forEach(cb => cb.checked = this.checked)"> Pilih Semua
+    </span>
+  </label>
+  <div id="naClassCheckboxes" style="
+    display:grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    max-height: 160px;
+    overflow-y: auto;
+    padding: 10px 12px;
+    background: #F4F8FC;
+    border: 1.5px solid #E7EEF7;
+    border-radius: 12px;
+  ">
+    <span style="color:#7A8AA5; font-size:0.82rem;">Memuat grup...</span>
+  </div>
+</div>
                 <div class="lms-field"><label>Mapel</label><select id="naSubject"></select></div>
                 <div class="lms-field"><label>Judul</label><input id="naTitle" required></div>
                 <div class="lms-field"><label>Tenggat</label><input id="naDue" type="datetime-local"></div>
@@ -2174,7 +2194,27 @@
             <div class="panel-title"><span><i class="fas fa-plus-square" style="color: var(--accent);"></i> Buat Tugas</span></div>
             <form onsubmit="guruCreateAssignment(event)">
               <div class="lms-grid">
-                <div class="lms-field"><label>Grup</label><select id="gasgClass" required></select></div>
+                <div class="lms-field" style="grid-column: 1 / -1;">
+                  <label style="display:flex; justify-content:space-between; align-items:center;">
+                    <span>Grup (bisa ceklis lebih dari satu)</span>
+                    <span style="font-weight:700; text-transform:none; cursor:pointer; color:var(--accent); font-size:0.78rem;">
+                      <input type="checkbox" id="gasgClassSelectAll" onchange="document.querySelectorAll('.gasg-class-cb').forEach(cb => cb.checked = this.checked)"> Pilih Semua
+                    </span>
+                  </label>
+                  <div id="gasgClassCheckboxes" style="
+                    display:grid;
+                    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+                    gap: 8px;
+                    max-height: 160px;
+                    overflow-y: auto;
+                    padding: 10px 12px;
+                    background: #F4F8FC;
+                    border: 1.5px solid #E7EEF7;
+                    border-radius: 12px;
+                  ">
+                    <span style="color:#7A8AA5; font-size:0.82rem;">Memuat grup...</span>
+                  </div>
+                </div>
                 <div class="lms-field"><label>Mapel</label><select id="gasgSubject"></select></div>
                 <div class="lms-field"><label>Judul</label><input id="gasgTitle" required></div>
                 <div class="lms-field"><label>Tenggat</label><input id="gasgDue" type="datetime-local"></div>
@@ -2775,7 +2815,7 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 // =========================================================
 // BLOK INISIALISASI SUPABASE
 // =========================================================
-const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 let currentUser = null;
 let currentProfile = null;
 
@@ -3445,7 +3485,21 @@ async function loadAdminClasses() {
     CACHE.allClasses = data || [];
     fillSelect('nschClass', CACHE.allClasses, 'Pilih grup...', 'id', c => c.class_name);
     fillSelect('nmClass', CACHE.allClasses, 'Pilih grup...', 'id', c => c.class_name);
-    fillSelect('naClass', CACHE.allClasses, 'Pilih grup...', 'id', c => c.class_name);
+
+    const naBox = document.getElementById('naClassCheckboxes');
+    if (naBox) {
+      if (!CACHE.allClasses.length) {
+        naBox.innerHTML = '<span style="color:#7A8AA5; font-size:0.82rem;">Belum ada grup tersedia.</span>';
+      } else {
+        naBox.innerHTML = CACHE.allClasses.map(c => `
+          <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#fff; border:1px solid #E7EEF7; border-radius:10px; cursor:pointer; font-size:0.84rem; font-weight:600; color:#1E2A44;">
+            <input type="checkbox" class="na-class-cb" value="${c.id}">
+            <span>${escapeHtml(c.class_name)}</span>
+          </label>
+        `).join('');
+      }
+    }
+
     fillSelect('raporClassFilter', CACHE.allClasses, 'Pilih kelas...', 'id', c => c.class_name);
     if (!data?.length) { el.innerHTML = '<div class="lms-empty">Belum ada grup.</div>'; return; }
     el.innerHTML = data.map(c => `
@@ -3763,32 +3817,58 @@ async function loadAdminAssignments() {
 async function adminCreateAssignment(e) {
   e.preventDefault();
   try {
+    const selectedClassIds = Array.from(document.querySelectorAll('.na-class-cb:checked'))
+      .map(cb => Number(cb.value));
+
+    if (!selectedClassIds.length) {
+      showToast('⚠️ Pilih minimal satu grup.');
+      return;
+    }
+
     const due = document.getElementById('naDue').value;
-    const { error } = await supabaseClient.from('assignments').insert({
-      class_id: Number(document.getElementById('naClass').value),
-      subject_id: document.getElementById('naSubject').value ? Number(document.getElementById('naSubject').value) : null,
-      title: document.getElementById('naTitle').value.trim(),
-      description: document.getElementById('naDesc').value.trim() || null,
-      attachment_url: document.getElementById('naAttachment').value.trim() || null,
+    const subjectId = document.getElementById('naSubject').value ? Number(document.getElementById('naSubject').value) : null;
+    const title = document.getElementById('naTitle').value.trim();
+    const description = document.getElementById('naDesc').value.trim() || null;
+    const attachmentUrl = document.getElementById('naAttachment').value.trim() || null;
+    const isPublished = document.getElementById('naPublished').checked;
+
+    const payloads = selectedClassIds.map(class_id => ({
+      class_id,
+      subject_id: subjectId,
+      title,
+      description,
+      attachment_url: attachmentUrl,
       due_at: due ? new Date(due).toISOString() : null,
-      is_published: document.getElementById('naPublished').checked,
+      is_published: isPublished,
       created_by: currentUser.id
-    });
+    }));
+
+    const { error } = await supabaseClient.from('assignments').insert(payloads);
     if (error) throw error;
-    showToast('✅ Tugas dibuat.');
-    if (document.getElementById('naPublished').checked) {
-      createNotificationsForClass(Number(document.getElementById('naClass').value), {
-        title: '📝 Tugas Baru',
-        message: document.getElementById('naTitle').value.trim(),
-        type: 'assignment',
-        link: '#assignments',
-        excludeUserId: currentUser.id
+
+    showToast(`✅ Tugas dibuat untuk ${selectedClassIds.length} grup.`);
+
+    if (isPublished) {
+      selectedClassIds.forEach(classId => {
+        createNotificationsForClass(classId, {
+          title: '📝 Tugas Baru',
+          message: title,
+          type: 'assignment',
+          link: '#assignments'
+        });
       });
     }
+
+    document.querySelectorAll('.na-class-cb').forEach(cb => cb.checked = false);
+    const allCb = document.getElementById('naClassSelectAll');
+    if (allCb) allCb.checked = false;
+
     e.target.reset();
     await loadAdminAssignments();
     await loadAdminAssignmentOptions();
-  } catch (e) { showToast('❌ ' + e.message); }
+  } catch (err) {
+    showToast('❌ ' + err.message);
+  }
 }
 
 async function adminToggleAssignment(id, publish) {
@@ -4462,8 +4542,21 @@ async function loadGuruGroupOptions() {
     }
     fillSelect('gschClass', GURU_CACHE.groups, 'Pilih grup...', 'id', g => g.class_name);
     fillSelect('gmatClass', GURU_CACHE.groups, 'Pilih grup...', 'id', g => g.class_name);
-    fillSelect('gasgClass', GURU_CACHE.groups, 'Pilih grup...', 'id', g => g.class_name);
     fillSelect('guruRaporClassFilter', GURU_CACHE.groups, 'Pilih kelas...', 'id', g => g.class_name);
+
+    const gasgBox = document.getElementById('gasgClassCheckboxes');
+    if (gasgBox) {
+      if (!GURU_CACHE.groups.length) {
+        gasgBox.innerHTML = '<span style="color:#7A8AA5; font-size:0.82rem;">Belum ada grup tersedia.</span>';
+      } else {
+        gasgBox.innerHTML = GURU_CACHE.groups.map(c => `
+          <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#fff; border:1px solid #E7EEF7; border-radius:10px; cursor:pointer; font-size:0.84rem; font-weight:600; color:#1E2A44;">
+            <input type="checkbox" class="gasg-class-cb" value="${c.id}">
+            <span>${escapeHtml(c.class_name)}</span>
+          </label>
+        `).join('');
+      }
+    }
   } catch (e) { /* silent */ }
   await loadGuruSubjectOptions();
 }
@@ -4763,6 +4856,14 @@ async function guruCreateAssignment(e) {
   const btnSubmit = e.target.querySelector('button[type="submit"]');
   const originalBtn = btnSubmit.innerHTML;
   try {
+    const selectedClassIds = Array.from(document.querySelectorAll('.gasg-class-cb:checked'))
+      .map(cb => Number(cb.value));
+
+    if (!selectedClassIds.length) {
+      showToast('⚠️ Pilih minimal satu grup.');
+      return;
+    }
+
     let finalAttachmentUrl = document.getElementById('gasgAttachment').value.trim() || null;
     const fileInput = document.getElementById('gasgFileUpload');
     if (fileInput && fileInput.files.length > 0) {
@@ -4774,23 +4875,47 @@ async function guruCreateAssignment(e) {
       finalAttachmentUrl = uploaded.secure_url;
     }
     btnSubmit.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Simpan...';
+
     const due = document.getElementById('gasgDue').value;
-    const { error } = await supabaseClient.from('assignments').insert({
-      class_id: Number(document.getElementById('gasgClass').value),
-      subject_id: document.getElementById('gasgSubject').value ? Number(document.getElementById('gasgSubject').value) : null,
-      title: document.getElementById('gasgTitle').value.trim(),
-      description: document.getElementById('gasgDesc').value.trim() || null,
+    const subjectId = document.getElementById('gasgSubject').value ? Number(document.getElementById('gasgSubject').value) : null;
+    const title = document.getElementById('gasgTitle').value.trim();
+    const description = document.getElementById('gasgDesc').value.trim() || null;
+    const isPublished = document.getElementById('gasgPublished').checked;
+
+    const payloads = selectedClassIds.map(class_id => ({
+      class_id,
+      subject_id: subjectId,
+      title,
+      description,
       attachment_url: finalAttachmentUrl,
       due_at: due ? new Date(due).toISOString() : null,
-      is_published: document.getElementById('gasgPublished').checked,
+      is_published: isPublished,
       created_by: currentUser.id
-    });
+    }));
+
+    const { error } = await supabaseClient.from('assignments').insert(payloads);
     if (error) throw error;
-    showToast('✅ Tugas dibuat.');
-    if (document.getElementById('gasgPublished').checked) {
-      createNotificationsForClass(Number(document.getElementById('gasgClass').value), { title: '📝 Tugas Baru', message: document.getElementById('gasgTitle').value.trim(), type: 'assignment', link: '#assignments', excludeUserId: currentUser.id });
+
+    showToast(`✅ Tugas dibuat untuk ${selectedClassIds.length} grup.`);
+
+    if (isPublished) {
+      selectedClassIds.forEach(classId => {
+        createNotificationsForClass(classId, {
+          title: '📝 Tugas Baru',
+          message: title,
+          type: 'assignment',
+          link: '#assignments',
+          excludeUserId: currentUser.id
+        });
+      });
     }
-    e.target.reset(); await loadGuruAssignments();
+
+    document.querySelectorAll('.gasg-class-cb').forEach(cb => cb.checked = false);
+    const allCb = document.getElementById('gasgClassSelectAll');
+    if (allCb) allCb.checked = false;
+
+    e.target.reset();
+    await loadGuruAssignments();
   } catch (e) { showToast('❌ ' + e.message); }
   finally { btnSubmit.disabled = false; btnSubmit.innerHTML = originalBtn; }
 }
